@@ -65,6 +65,7 @@ object Relay {
         ws?.close(1000, "stopped")
         ws = null
         Agent.conn.value = Conn.OFF
+        Agent.connDetail.value = "Disconnected"
     }
 
     fun restart(ctx: Context) {

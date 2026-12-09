@@ -124,12 +124,39 @@ object ToolRouter {
         val s = svc()
         val c = s.capture()
         ocrTargets = emptyMap()
+        // No window (mid-transition): report it, but keep ids and the diff base untouched.
+        if (c.root == null) return Snapshot(c.info, emptyList())
         return tracker.update(c.info, s.parse(c))
     }
 
+    /** Time the current action was fired; settle waits for the UI to react after it. */
+    @Volatile private var actedAt = 0L
+
+    private fun markAction() { actedAt = SystemClock.uptimeMillis() }
+
     private suspend fun settledSnap(quiet: Long = 300, max: Long = 3000): Pair<Snapshot, Long> {
-        val ms = svc().settle(quiet, max)
-        return snap() to ms
+        val before = tracker.last
+        var ms = svc().settle(quiet, max, since = actedAt)
+        var s = snap()
+        // A screen that suddenly has far fewer elements is usually mid-transition
+        // (activity recreated, page loading): give it one more quiet window.
+        if (before != null && before.elements.size >= 4 && s.elements.size * 2 < before.elements.size) {
+            ms += svc().settle(500, 2500, minMs = 150, since = 0)
+            s = snap()
+        }
+        // Nothing changed yet: a slow app may still be starting. Give it one chance to react.
+        if (before != null && ScreenTracker.diff(before, s) == "no visible change") {
+            val mark = SystemClock.uptimeMillis()
+            ms += svc().settle(quiet, 2500, minMs = 50, since = mark, firstEventMs = 1500)
+            if (svc().lastEventAt >= mark) s = snap()
+        }
+        // No window at all yet (app still drawing): poll briefly instead of reporting an empty screen.
+        val t0 = SystemClock.uptimeMillis()
+        while (s.elements.isEmpty() && SystemClock.uptimeMillis() - t0 < 4000) {
+            delay(250)
+            s = snap()
+        }
+        return s to ms + (SystemClock.uptimeMillis() - t0)
     }
 
     private fun diffSince(before: Snapshot?, after: Snapshot) = ScreenTracker.diff(before, after)
@@ -235,7 +262,8 @@ object ToolRouter {
         val s = svc()
         Agent.touch("$verb \"${t.label.take(30)}\"")
         s.overlay.pointAt(t.x, t.y, t.box, t.label)
-        val ok = s.overlay.passThrough {
+        markAction()
+        val ok = s.overlay.passThrough(t.x to t.y) {
             s.overlay.tapFx(t.x, t.y, holdMs)
             s.tapAt(t.x, t.y, holdMs)
         }
@@ -295,7 +323,7 @@ object ToolRouter {
             if (node == null) {
                 // Tap it first: many fields only become editable once focused.
                 s.overlay.pointAt(t.x, t.y, t.box, t.label)
-                s.overlay.passThrough { s.overlay.tapFx(t.x, t.y, 0); s.tapAt(t.x, t.y) }
+                s.overlay.passThrough(t.x to t.y) { s.overlay.tapFx(t.x, t.y, 0); s.tapAt(t.x, t.y) }
                 s.settle(250, 1500)
                 node = s.focusedInput()
             }
@@ -311,6 +339,7 @@ object ToolRouter {
         Agent.touch("typing \"${text.take(24)}\"")
         s.overlay.pointAt(box.cx, box.cy, box, label)
         s.overlay.typeFx(text, box)
+        markAction()
         val full = if (a.optBoolean("append")) (node.text?.toString() ?: "") + text else text
         if (!s.setText(node, full)) throw ToolError("This field refused text input.")
         var note = ""
@@ -346,7 +375,8 @@ object ToolRouter {
         }
         Agent.touch("scrolling ${a.optString("direction", "")}".trim())
         s.overlay.pointAt(x1, y1)
-        val ok = s.overlay.passThrough {
+        markAction()
+        val ok = s.overlay.passThrough(x1 to y1, x2 to y2, (x1 + x2) / 2 to (y1 + y2) / 2) {
             s.overlay.swipeFx(x1, y1, x2, y2, dur)
             s.swipeLine(x1, y1, x2, y2, dur)
         }
@@ -374,6 +404,7 @@ object ToolRouter {
         val before = tracker.last
         val key = a.optString("key")
         Agent.touch("pressing $key")
+        markAction()
         val ok = when (key) {
             "back" -> s.global(GLOBAL_ACTION_BACK)
             "home" -> s.global(GLOBAL_ACTION_HOME)
@@ -399,6 +430,7 @@ object ToolRouter {
         val intent = app.packageManager.getLaunchIntentForPackage(found.pkg)
             ?: throw ToolError("${found.label} has no launcher screen.")
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        markAction()
         app.startActivity(intent)
         val (after, ms) = settleOnPackage(found.pkg)
         return Out("✓ opened ${found.label} · ${ms}ms\n" + after.format())
@@ -412,6 +444,7 @@ object ToolRouter {
         else Intent(Intent.ACTION_VIEW, Uri.parse(url))
         a.optString("package").takeIf { it.isNotBlank() }?.let { intent.setPackage(it) }
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        markAction()
         try { app.startActivity(intent) } catch (e: Exception) { throw ToolError("Nothing can open $url (${e.javaClass.simpleName}).") }
         val (after, ms) = settledSnap(400, 6000)
         return Out("✓ opened link · ${ms}ms\n" + after.format())
@@ -421,7 +454,7 @@ object ToolRouter {
         val t0 = SystemClock.uptimeMillis()
         var s: Snapshot
         do {
-            svc().settle(400, 6000)
+            svc().settle(400, 6000, since = actedAt, firstEventMs = 3000)
             s = snap()
         } while (s.info.pkg != pkg && SystemClock.uptimeMillis() - t0 < 8000)
         return s to (SystemClock.uptimeMillis() - t0)

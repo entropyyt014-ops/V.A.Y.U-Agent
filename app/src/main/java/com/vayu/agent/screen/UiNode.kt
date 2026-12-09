@@ -59,7 +59,7 @@ data class Element(
         if (value != null) append(" =").append(value)
         if (hint != null && hint != label) append(" (hint: ").append(hint).append(')')
         for (f in flags) append(' ').append(f)
-        if (coords) append(" @").append(box.cx).append(',').append(box.cy)
+        if (coords || label.isEmpty()) append(" @").append(box.cx).append(',').append(box.cy)
     }
 
     /** Line without id: used for "removed" entries in diffs. */

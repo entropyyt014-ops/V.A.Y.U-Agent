@@ -64,7 +64,9 @@ class ScreenTracker {
          * app changed or most of the screen is new (a diff would be longer than the screen).
          */
         fun diff(prev: Snapshot?, cur: Snapshot, coords: Boolean = false): String {
-            if (prev == null || prev.info.pkg != cur.info.pkg || prev.info.title != cur.info.title) {
+            // Window titles lag behind content on many apps, so only the package forces a full screen;
+            // a real page change inside one app shows up as low element overlap below.
+            if (prev == null || prev.info.pkg != cur.info.pkg) {
                 return "screen:\n" + cur.format(coords)
             }
             val before = prev.elements.associateBy { it.key }

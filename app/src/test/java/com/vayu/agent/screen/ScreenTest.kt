@@ -110,6 +110,13 @@ class ScreenTest {
         assertEquals(1, b.elements.minOf { it.id })
     }
 
+    @Test fun laggingWindowTitleDoesNotForceFullScreen() {
+        val t = ScreenTracker()
+        val a = t.update(info.copy(title = "Dark theme"), parse(true))
+        val b = t.update(info, parse(true))
+        assertEquals("no visible change", ScreenTracker.diff(a, b))
+    }
+
     @Test fun offscreenNodesAreSkipped() {
         val root = UiNode(
             cls = "android.widget.FrameLayout", bounds = screen,

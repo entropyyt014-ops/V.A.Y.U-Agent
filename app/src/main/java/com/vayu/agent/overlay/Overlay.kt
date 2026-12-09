@@ -152,10 +152,23 @@ class Overlay(private val svc: AccessibilityService) {
 
     suspend fun looking() = main { pointer.pulse() }
 
-    /** Run [block] with the pill untouchable so injected gestures pass through it. */
-    suspend fun <T> passThrough(block: suspend () -> T): T {
+    /**
+     * Run [block] (a gesture touching [points]) so the pill can never swallow it: if a point
+     * lies on the pill, the pill is made untouchable for the gesture. Otherwise nothing changes
+     * (re-laying out the window every time would make the pill flicker).
+     */
+    suspend fun <T> passThrough(vararg points: Pair<Int, Int>, block: suspend () -> T): T {
+        val hit = withContext(Dispatchers.Main) { points.any { (x, y) -> onPill(x, y) } }
+        if (!hit) return block()
         setPillTouchable(false)
         try { return block() } finally { setPillTouchable(true) }
+    }
+
+    private fun onPill(x: Int, y: Int): Boolean {
+        if (!attached || pill.visibility != View.VISIBLE || pill.width == 0) return false
+        val loc = IntArray(2).also { pill.getLocationOnScreen(it) }
+        val m = (12 * d).toInt()
+        return x >= loc[0] - m && x <= loc[0] + pill.width + m && y >= loc[1] - m && y <= loc[1] + pill.height + m
     }
 
     private suspend fun setPillTouchable(on: Boolean) = main {

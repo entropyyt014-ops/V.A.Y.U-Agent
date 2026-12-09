@@ -29,6 +29,7 @@ class AgentService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        running = true
         ensureChannel(this)
         ServiceCompat.startForeground(
             this, NOTIF_ID, build("Starting…"),
@@ -56,6 +57,7 @@ class AgentService : Service() {
     }
 
     override fun onDestroy() {
+        running = false
         scope.cancel()
         super.onDestroy()
     }
@@ -89,11 +91,20 @@ class AgentService : Service() {
         const val ACTION_TOGGLE = "com.vayu.agent.TOGGLE"
         const val ACTION_KILL = "com.vayu.agent.KILL"
 
+        @Volatile var running = false
+            private set
+
         fun start(ctx: Context) {
-            if (!Prefs.armed) return
+            if (!Prefs.armed || running) return
+            val i = Intent(ctx, AgentService::class.java)
+            // Prefer startService: our process is in the foreground (activity or system-bound
+            // accessibility service), and it avoids startForegroundService's hard 5-10 s
+            // deadline, which a slow phone can miss while the UI is still starting.
             try {
-                ctx.startForegroundService(Intent(ctx, AgentService::class.java))
-            } catch (_: Exception) { Relay.start(ctx) }
+                ctx.startService(i)
+            } catch (_: IllegalStateException) {
+                try { ctx.startForegroundService(i) } catch (_: Exception) { Relay.start(ctx) }
+            }
         }
 
         fun stop(ctx: Context) {

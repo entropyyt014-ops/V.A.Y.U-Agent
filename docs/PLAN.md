@@ -12,9 +12,9 @@ Relay: Render service `vayu-relay` (srv-dcco2kflot8c73diipag), https://vayu-rela
 | Phase | Status | Exit test | Result |
 |---|---|---|---|
 | 0 Audit + baseline | **in progress** | REUSE.md + BASELINE.md written; adb works; CI builds empty APK | — |
-| 1 Body core | **built, untested on A30** | Claude Code toggles a Settings option via element ids only | — |
-| 2 Pointer overlay | **built, untested on A30** | 10-step task fully visible; STOP halts mid-run | — |
-| 3 Token diet | partly built (diffs, settle, macros, OCR, 15 tools); not measured | Beat phone-harness on 5 baseline tasks (RESULTS.md) | — |
+| 1 Body core | **passed on emulator**, untested on A30 | Claude Code toggles a Settings option via element ids only | Dark theme on/off by id via relay (emulator, Android 11 image) |
+| 2 Pointer overlay | **passed on emulator**, untested on A30 | 10-step task fully visible; STOP halts mid-run | Cursor/ripple/pill visible in screenshots; STOP cancels a running wait_for |
+| 3 Token diet | built; partly measured (Display screen 113 tok vs 4,400 dump; toggle diff ~23 tok; schemas ~1.3k) | Beat phone-harness on 5 baseline tasks (RESULTS.md) | — |
 | 4 Record/replay | not started | Recorded task replays 3× with zero model calls | — |
 | 5 ADB power + logs | not started | `shell` works without tablet; every run logged + recorded | — |
 | 6 24/7 layer | not started | Scheduled task runs daily 7 days, no manual restarts | — |
@@ -64,3 +64,6 @@ Cloud AI ──HTTPS MCP──> Render relay (public /mcp, bearer token) <──
 
 - 2026-12-09: Phase 0 step 1 done. Audit in `docs/REUSE.md`.
 - 2026-12-09: v2 app + relay built. Unit tests (screen parser/diff, tool contract) and relay tests pass. Relay live on Render.
+- 2026-12-09: Emulator E2E via relay passed: get_screen, open_app, tap by id, run_steps 3/3 with expect, find, type_text, swipe, press_key, list_apps, ask_user (Done via pill), STOP (reads allowed, actions refused), STOP mid-wait_for, Resume, Kill via notification, Re-arm, volume-down x3 kill (via VOLUME_CHANGED broadcast; vol-up x4 does not kill), auto-reconnect after relay restart.
+- 2026-12-09: Fixes from E2E: startService before startForegroundService (crash), settle waits for first event after the action, empty-root snapshots don't reset ids, diff ignores stale window titles, pill stays visible unless a tap lands on it, unlabeled elements carry @x,y.
+- Unverified until A30: hardware volume key filter path, real settle timings, Samsung One UI quirks, battery-optimisation survival.

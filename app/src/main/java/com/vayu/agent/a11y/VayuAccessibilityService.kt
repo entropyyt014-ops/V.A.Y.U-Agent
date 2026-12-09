@@ -50,6 +50,9 @@ class VayuAccessibilityService : AccessibilityService() {
         instance = this
         overlay = Overlay(this)
         overlay.attach()
+        try {
+            registerReceiver(volumeReceiver, android.content.IntentFilter("android.media.VOLUME_CHANGED_ACTION"))
+        } catch (_: Exception) { }
         AgentService.start(this)
     }
 
@@ -67,22 +70,44 @@ class VayuAccessibilityService : AccessibilityService() {
 
     override fun onInterrupt() {}
 
-    /** Hardware kill switch: Volume Down three times within 1.5 s. Never consumes the key. */
+    /**
+     * Hardware kill switch: Volume Down three times within 1.5 s. Never consumes the key.
+     * Two independent detectors (each needs 3 presses on its own, so one press is never
+     * counted twice): the accessibility key filter, and volume-decrease broadcasts for
+     * phones/situations where the filter does not see volume keys.
+     */
     override fun onKeyEvent(event: KeyEvent): Boolean {
-        if (Prefs.volumeKill && event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && event.action == KeyEvent.ACTION_DOWN) {
-            val now = SystemClock.uptimeMillis()
-            volumePresses.addLast(now)
-            while (volumePresses.isNotEmpty() && now - volumePresses.first() > 1500) volumePresses.removeFirst()
-            if (volumePresses.size >= 3 && Agent.control.value != Control.KILLED) {
-                volumePresses.clear()
-                Agent.kill(this)
-            }
-        }
+        if (event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && event.action == KeyEvent.ACTION_DOWN) countPress(volumePresses, 1500)
         return false
+    }
+
+    private val volumeDrops = ArrayDeque<Long>()
+    private val volumeReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: android.content.Context, i: android.content.Intent) {
+            val now = i.getIntExtra("android.media.EXTRA_VOLUME_STREAM_VALUE", -1)
+            val prev = i.getIntExtra("android.media.EXTRA_PREV_VOLUME_STREAM_VALUE", -1)
+            if (now < 0 || prev < 0 || now >= prev) return
+            // Several streams can change for one press; ignore repeats within 150 ms.
+            val t = SystemClock.uptimeMillis()
+            if (volumeDrops.isNotEmpty() && t - volumeDrops.last() < 150) return
+            countPress(volumeDrops, 2000)
+        }
+    }
+
+    private fun countPress(q: ArrayDeque<Long>, windowMs: Long) {
+        if (!Prefs.volumeKill) return
+        val now = SystemClock.uptimeMillis()
+        q.addLast(now)
+        while (q.isNotEmpty() && now - q.first() > windowMs) q.removeFirst()
+        if (q.size >= 3 && Agent.control.value != Control.KILLED) {
+            q.clear()
+            Agent.kill(this)
+        }
     }
 
     override fun onDestroy() {
         if (::overlay.isInitialized) overlay.detach()
+        try { unregisterReceiver(volumeReceiver) } catch (_: Exception) { }
         instance = null
         super.onDestroy()
     }
@@ -103,14 +128,25 @@ class VayuAccessibilityService : AccessibilityService() {
         val keyboard = wins.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
         val active = wins.firstOrNull { it.isActive && it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }
         var root: AccessibilityNodeInfo? = rootInActiveWindow
-        if (root == null || root.packageName == packageName) {
+        if (root == null) {
+            // Mid-transition there may be no active window for a moment.
+            repeat(10) {
+                if (root != null) return@repeat
+                Thread.sleep(80)
+                root = rootInActiveWindow
+            }
+        }
+        if (root == null || root?.packageName == packageName) {
             root = wins.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
                 .mapNotNull { it.root }
                 .firstOrNull { it.packageName != packageName } ?: root
         }
-        val pkg = root?.packageName?.toString() ?: "unknown"
-        val info = ScreenInfo(pkg = pkg, app = appLabel(pkg), title = active?.title?.toString(), keyboard = keyboard)
-        return Capture(info, root?.let { NodeReader.read(it) })
+        val r = root
+        val pkg = r?.packageName?.toString() ?: "unknown"
+        // The active window's title lags behind transitions; only trust it if it belongs to this app.
+        val title = active?.takeIf { w -> w.root?.packageName?.toString() == pkg }?.title?.toString()
+        val info = ScreenInfo(pkg = pkg, app = appLabel(pkg), title = title, keyboard = keyboard)
+        return Capture(info, r?.let { NodeReader.read(it) })
     }
 
     fun appLabel(pkg: String): String = labelCache.getOrPut(pkg) {
@@ -122,16 +158,26 @@ class VayuAccessibilityService : AccessibilityService() {
     fun parse(c: Capture) = if (c.root == null) emptyList() else ScreenParser.parse(c.root, screenBox())
 
     /**
-     * Wait until no accessibility event arrived for [quietMs] (UI settled), capped by [maxMs].
+     * Wait for the UI to react and settle: first wait (up to [firstEventMs]) for any accessibility
+     * event after [since] (the action), then until no event arrived for [quietMs]. Capped by [maxMs].
      * Returns how long it took.
      */
-    suspend fun settle(quietMs: Long = 300, maxMs: Long = 3000, minMs: Long = 120): Long {
+    suspend fun settle(
+        quietMs: Long = 300,
+        maxMs: Long = 3000,
+        minMs: Long = 80,
+        since: Long = SystemClock.uptimeMillis(),
+        firstEventMs: Long = 1200,
+    ): Long {
         val start = SystemClock.uptimeMillis()
         delay(minMs)
         while (true) {
             val now = SystemClock.uptimeMillis()
-            if (now - lastEventAt >= quietMs || now - start >= maxMs) return now - start
-            delay(40)
+            if (now - start >= maxMs) return now - start
+            val reacted = lastEventAt >= since
+            if (!reacted && now - since < firstEventMs) { delay(30); continue }
+            if (now - lastEventAt >= quietMs) return now - start
+            delay(30)
         }
     }
 
