@@ -37,8 +37,12 @@ android {
         debug {
             signingConfig = signingConfigs.getByName("debug")
         }
+        // The APK to install on the phone: not debuggable (ART compiles it ahead of time, Compose
+        // runs several times faster than in debug) and shrunk by R8.
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("debug")
         }
     }
