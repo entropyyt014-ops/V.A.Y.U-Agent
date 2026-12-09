@@ -44,6 +44,11 @@ object Prefs {
         get() = sp.getBoolean("armed", true)
         set(v) = sp.edit().putBoolean("armed", v).commit().let { }
 
+    /** Lock-screen PIN/password the AI may use (device action=unlock remember=true). The user's choice. */
+    var pin: String
+        get() = sp.getString("pin", "") ?: ""
+        set(v) = sp.edit().putString("pin", v).apply()
+
     var volumeKill: Boolean
         get() = sp.getBoolean("volume_kill", true)
         set(v) = sp.edit().putBoolean("volume_kill", v).apply()

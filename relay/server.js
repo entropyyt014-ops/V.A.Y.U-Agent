@@ -25,10 +25,31 @@ const CALL_TIMEOUT_MS = Number(process.env.CALL_TIMEOUT_MS || 120000);
 const INSTRUCTIONS = [
   'You control a real Android phone through VAYU.',
   'Start with get_screen (or open_app). Elements are lines like `[12] button "Post"`; act on them by id.',
-  'Every action already returns only what changed on screen, so do not call get_screen after each action.',
-  'Batch known steps with run_steps. Use ask_user for OTPs, CAPTCHAs, payments or anything the human must do.',
+  'Every action returns only what changed on screen, so do not call get_screen after each action.',
+  'Prefer one-call buttons over tap-by-tap navigation: set_value (switches, sliders, dropdowns), device (toggles, volume, brightness, alarms, unlock),',
+  'open_link settings=<page>, apps, notifications, message, call, file share.',
+  'Batch known steps with run_steps; save flows you repeat as a routine and run them in one call.',
+  'Use screenshot only when the text is not enough. Use ask_user for OTPs, CAPTCHAs, payments or anything the human must do.',
   'If a call says the user took control or stopped you, stop and wait for the user.',
 ].join(' ');
+
+// Hidden old names still accepted (clients with a cached tool list, saved routines).
+const ALIASES = new Set(['tap_text', 'list_apps']);
+// ?tools=core: the smallest set that can still do everything by hand (for small-context models).
+const CORE = new Set(['get_screen', 'screenshot', 'tap', 'long_press', 'swipe', 'type_text', 'set_value', 'press_key',
+  'wait_for', 'open_app', 'open_link', 'device', 'run_steps', 'ask_user', 'file']);
+const CORE_TOOLS = TOOLS.filter((t) => CORE.has(t.name));
+
+/** Long-running buttons get more time than the default. */
+function timeoutFor(name, args) {
+  const a = args || {};
+  if (name === 'ask_user') return Math.max(CALL_TIMEOUT_MS, (a.timeout_s || 300) * 1000 + 15000);
+  if (name === 'run_steps' || name === 'routine') return Math.max(CALL_TIMEOUT_MS, 300000);
+  if (name === 'file') return Math.max(CALL_TIMEOUT_MS, 900000); // big videos on mobile data
+  if (name === 'apps' && a.action === 'install') return Math.max(CALL_TIMEOUT_MS, 600000);
+  if (name === 'wait_for') return Math.max(CALL_TIMEOUT_MS, (a.timeout_ms || a.ms || 0) + 30000);
+  return CALL_TIMEOUT_MS;
+}
 
 /** key -> { ws, device, since, pending: Map<id, {resolve, timer}> } */
 const phones = new Map();
@@ -182,10 +203,7 @@ function callPhone(key, name, args) {
       'Phone offline. Ask the user to open the VAYU app on the phone and check it shows Online.', true));
   }
   const id = String(++callSeq);
-  let timeoutMs = CALL_TIMEOUT_MS;
-  if (name === 'ask_user') timeoutMs = Math.max(timeoutMs, ((args && args.timeout_s) || 300) * 1000 + 15000);
-  if (name === 'run_steps') timeoutMs = Math.max(timeoutMs, 300000);
-  if (name === 'file') timeoutMs = Math.max(timeoutMs, 900000); // big videos on mobile data
+  const timeoutMs = timeoutFor(name, args);
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
       phone.pending.delete(id);
@@ -202,7 +220,7 @@ function callPhone(key, name, args) {
   });
 }
 
-async function handleRpc(key, msg, sessionCreated, base) {
+async function handleRpc(key, msg, sessionCreated, base, tier) {
   if (!msg || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') {
     return rpcError(msg && msg.id, -32600, 'Invalid Request');
   }
@@ -223,10 +241,10 @@ async function handleRpc(key, msg, sessionCreated, base) {
     case 'ping':
       return isNotification ? null : rpcResult(msg.id, {});
     case 'tools/list':
-      return rpcResult(msg.id, { tools: TOOLS });
+      return rpcResult(msg.id, { tools: tier === 'core' ? CORE_TOOLS : TOOLS });
     case 'tools/call': {
       const name = p.name;
-      if (!TOOLS.some((t) => t.name === name)) return rpcError(msg.id, -32602, `Unknown tool: ${name}`);
+      if (!TOOLS.some((t) => t.name === name) && !ALIASES.has(name)) return rpcError(msg.id, -32602, `Unknown tool: ${name}`);
       let args = p.arguments || {};
       // Inline base64 file: park it on the relay so the phone downloads it like any url.
       if (name === 'file' && args.action === 'send' && typeof args.data === 'string' && args.data) {
@@ -298,16 +316,17 @@ async function onHttp(req, res) {
   } catch (e) {
     return sendJson(res, 400, rpcError(null, -32700, 'Parse error'));
   }
+  const tier = url.searchParams.get('tools');
   let newSession = null;
   const created = () => { newSession = 'vayu-' + Math.random().toString(36).slice(2); };
   const headers = () => (newSession ? { 'Mcp-Session-Id': newSession } : {});
 
   if (Array.isArray(body)) {
-    const out = (await Promise.all(body.map((m) => handleRpc(key, m, created, baseUrl(req))))).filter(Boolean);
+    const out = (await Promise.all(body.map((m) => handleRpc(key, m, created, baseUrl(req), tier)))).filter(Boolean);
     if (!out.length) { res.writeHead(202, headers()); return res.end(); }
     return sendJson(res, 200, out, headers());
   }
-  const out = await handleRpc(key, body, created, baseUrl(req));
+  const out = await handleRpc(key, body, created, baseUrl(req), tier);
   if (!out) { res.writeHead(202, headers()); return res.end(); }
   return sendJson(res, 200, out, headers());
 }
@@ -386,4 +405,4 @@ if (require.main === module) {
   createServer().listen(port, () => log(`vayu-relay ${VERSION} on :${port}`));
 }
 
-module.exports = { createServer, phones, TOOLS, FILES_DIR };
+module.exports = { createServer, phones, TOOLS, CORE_TOOLS, FILES_DIR, timeoutFor };

@@ -1,51 +1,89 @@
 [
   {
     "name": "get_screen",
-    "description": "Read the phone screen as compact text: one line per visible element with an [id]. Use ids with tap/type_text/swipe. Actions already return what changed, so call this only when you need the full screen again. image=true returns a JPEG instead (expensive: only for pictures, games, canvas).",
+    "description": "Screen as text: one line per element, [id] role \"label\" =value; act on ids. Actions already return what changed, so only call this to re-read. Text in pictures is OCR-read automatically when the screen has little text.",
     "inputSchema": {
       "type": "object",
       "properties": {
-        "ocr": {
+        "full": {
           "type": "boolean",
-          "description": "Also read text inside images (slower)."
+          "description": "Do not shorten long texts."
         },
         "coords": {
           "type": "boolean",
-          "description": "Include x,y centers."
+          "description": "Add x,y centers."
         },
-        "image": {
+        "ocr": {
           "type": "boolean",
-          "description": "Return a screenshot instead of text."
+          "description": "Force or skip OCR."
+        },
+        "scroll_all": {
+          "type": "boolean",
+          "description": "Scroll the whole list and return every line once (full chat, feed, article)."
+        },
+        "id": {
+          "type": "integer",
+          "description": "With scroll_all: the list to scroll."
         }
       }
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "screenshot",
+    "description": "Image of the screen, tappable elements boxed and numbered with their ids. Costs more than get_screen: use when text is not enough (unlabeled icons, images, games). id = crop of one element.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "marks": {
+          "type": "boolean",
+          "description": "Default true."
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": true
     }
   },
   {
     "name": "find",
-    "description": "Search the current screen for elements matching words (label, hint, id name). Returns matching lines with ids. Cheaper than get_screen on busy screens.",
+    "description": "Search the screen for words; cheaper than get_screen on busy screens.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "query": {
           "type": "string"
-        },
-        "role": {
-          "type": "string",
-          "description": "Optional: button, input, switch, checkbox, item, icon, text, list."
         }
       },
       "required": [
         "query"
       ]
+    },
+    "annotations": {
+      "readOnlyHint": true
     }
   },
   {
     "name": "tap",
-    "description": "Tap an element by id, or a point by x,y. hold_ms > 0 = long press. Returns what changed.",
+    "description": "Tap by id, visible text (exact: whole label; index: Nth match) or x,y. double=true double-taps. Returns what changed.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "id": {
+          "type": "integer"
+        },
+        "text": {
+          "type": "string"
+        },
+        "exact": {
+          "type": "boolean"
+        },
+        "index": {
           "type": "integer"
         },
         "x": {
@@ -54,27 +92,157 @@
         "y": {
           "type": "integer"
         },
-        "hold_ms": {
+        "double": {
+          "type": "boolean"
+        }
+      }
+    }
+  },
+  {
+    "name": "long_press",
+    "description": "Press and hold (icon menu, select text, message options). Target like tap; ms default 800.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "text": {
+          "type": "string"
+        },
+        "x": {
+          "type": "integer"
+        },
+        "y": {
+          "type": "integer"
+        },
+        "ms": {
           "type": "integer"
         }
       }
     }
   },
   {
-    "name": "tap_text",
-    "description": "Tap the element whose text matches. Prefers buttons/items over plain text.",
+    "name": "swipe",
+    "description": "Scroll/swipe. direction = where you want to see more (down = content below). id = inside that list or item. fast flings; to_end goes to the very end. Or x1,y1,x2,y2.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "direction": {
+          "type": "string",
+          "enum": [
+            "up",
+            "down",
+            "left",
+            "right"
+          ]
+        },
+        "id": {
+          "type": "integer"
+        },
+        "fast": {
+          "type": "boolean"
+        },
+        "to_end": {
+          "type": "boolean"
+        },
+        "x1": {
+          "type": "integer"
+        },
+        "y1": {
+          "type": "integer"
+        },
+        "x2": {
+          "type": "integer"
+        },
+        "y2": {
+          "type": "integer"
+        }
+      }
+    }
+  },
+  {
+    "name": "drag",
+    "description": "Drag and drop: from from_id/from_text/x1,y1 to to_id/to_text/x2,y2 (move icons, reorder, drop on Uninstall).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "from_id": {
+          "type": "integer"
+        },
+        "from_text": {
+          "type": "string"
+        },
+        "x1": {
+          "type": "integer"
+        },
+        "y1": {
+          "type": "integer"
+        },
+        "to_id": {
+          "type": "integer"
+        },
+        "to_text": {
+          "type": "string"
+        },
+        "x2": {
+          "type": "integer"
+        },
+        "y2": {
+          "type": "integer"
+        }
+      }
+    }
+  },
+  {
+    "name": "pinch",
+    "description": "Two-finger zoom in or out, around id or x,y (default center).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "direction": {
+          "type": "string",
+          "enum": [
+            "in",
+            "out"
+          ]
+        },
+        "id": {
+          "type": "integer"
+        },
+        "x": {
+          "type": "integer"
+        },
+        "y": {
+          "type": "integer"
+        }
+      }
+    }
+  },
+  {
+    "name": "scroll_until",
+    "description": "Scroll until text is visible (max 10 swipes); returns its line.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "text": {
           "type": "string"
         },
-        "exact": {
-          "type": "boolean"
+        "direction": {
+          "type": "string",
+          "enum": [
+            "up",
+            "down",
+            "left",
+            "right"
+          ]
         },
-        "index": {
+        "id": {
           "type": "integer",
-          "description": "0-based, when several match."
+          "description": "The list to scroll."
+        },
+        "max": {
+          "type": "integer"
         }
       },
       "required": [
@@ -83,8 +251,31 @@
     }
   },
   {
+    "name": "set_value",
+    "description": "Set a control (id or text): switch/checkbox on|off (taps only if needed), slider 0-100, field text, dropdown or settings row (opens it, picks the option).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "text": {
+          "type": "string",
+          "description": "Target text."
+        },
+        "value": {
+          "type": "string",
+          "description": "on, off, 70, \"1 minute\""
+        }
+      },
+      "required": [
+        "value"
+      ]
+    }
+  },
+  {
     "name": "type_text",
-    "description": "Type into a field (by id, else the focused field). Replaces existing text unless append=true. submit=true presses the keyboard's Enter/Search/Send.",
+    "description": "Type into a field (id, else focused); replaces its text unless append. submit presses Enter/Search/Send.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -107,47 +298,49 @@
     }
   },
   {
-    "name": "swipe",
-    "description": "Scroll content. direction = where you want to see more: down shows content below, up shows content above, left/right for pages. Optional id = scroll inside that list. amount 0.1-1 (default 0.6). Or raw x1,y1,x2,y2.",
+    "name": "edit",
+    "description": "Text editing on a field (id, else focused): backspace takes count, select takes query; copy also works on any text id. set_clipboard takes text.",
     "inputSchema": {
       "type": "object",
       "properties": {
-        "direction": {
+        "action": {
           "type": "string",
           "enum": [
-            "up",
-            "down",
-            "left",
-            "right"
+            "clear",
+            "backspace",
+            "select_all",
+            "select",
+            "copy",
+            "cut",
+            "paste",
+            "cursor_end",
+            "cursor_start",
+            "set_clipboard",
+            "get_clipboard",
+            "hide_keyboard"
           ]
         },
         "id": {
           "type": "integer"
         },
-        "amount": {
-          "type": "number"
-        },
-        "x1": {
+        "count": {
           "type": "integer"
         },
-        "y1": {
-          "type": "integer"
+        "query": {
+          "type": "string"
         },
-        "x2": {
-          "type": "integer"
-        },
-        "y2": {
-          "type": "integer"
-        },
-        "duration_ms": {
-          "type": "integer"
+        "text": {
+          "type": "string"
         }
-      }
+      },
+      "required": [
+        "action"
+      ]
     }
   },
   {
     "name": "press_key",
-    "description": "System key: back, home, recents, enter, notifications, quick_settings, lock.",
+    "description": "System keys; times repeats.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -160,8 +353,21 @@
             "enter",
             "notifications",
             "quick_settings",
-            "lock"
+            "lock",
+            "previous_app",
+            "save_screenshot",
+            "power_menu",
+            "split_screen",
+            "volume_up",
+            "volume_down",
+            "mute",
+            "play_pause",
+            "next",
+            "previous"
           ]
+        },
+        "times": {
+          "type": "integer"
         }
       },
       "required": [
@@ -170,8 +376,29 @@
     }
   },
   {
+    "name": "wait_for",
+    "description": "Wait until text appears (gone: disappears), timeout_ms default 10000; no text = wait ms.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "gone": {
+          "type": "boolean"
+        },
+        "timeout_ms": {
+          "type": "integer"
+        },
+        "ms": {
+          "type": "integer"
+        }
+      }
+    }
+  },
+  {
     "name": "open_app",
-    "description": "Launch an app by name (fuzzy) or package. Returns the first screen.",
+    "description": "Open an app by name or package; returns its first screen.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -186,55 +413,186 @@
   },
   {
     "name": "open_link",
-    "description": "Open a URL or deep link (https://, tel:, mailto:, whatsapp://, intent:// ...). Optional package forces the app.",
+    "description": "Open a url/deep link (https, tel:, geo:, intent:...), or search = web search, or settings = page: wifi, bluetooth, mobile_data, airplane, hotspot, display, sound, dnd, battery, storage, apps, location, security, accessibility, date, language, keyboard, developer, about, app, notification_access, write_settings, unknown_apps, all_files. package = app to use or to show.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "url": {
           "type": "string"
         },
-        "package": {
+        "search": {
           "type": "string"
-        }
-      },
-      "required": [
-        "url"
-      ]
-    }
-  },
-  {
-    "name": "list_apps",
-    "description": "Installed launchable apps as 'Label = package'. Optional filter.",
-    "inputSchema": {
-      "type": "object",
-      "properties": {
-        "query": {
+        },
+        "settings": {
+          "type": "string"
+        },
+        "package": {
           "type": "string"
         }
       }
     }
   },
   {
-    "name": "scroll_until",
-    "description": "Scroll until an element with this text is visible (max 10 swipes). Returns its line with id.",
+    "name": "apps",
+    "description": "Apps by name: list (query), current, recent, info, settings (App info), force_stop, uninstall, clear_cache, clear_data, install (APK path or url; can update VAYU itself).",
     "inputSchema": {
       "type": "object",
       "properties": {
-        "text": {
-          "type": "string"
-        },
-        "direction": {
+        "action": {
           "type": "string",
           "enum": [
-            "up",
-            "down",
-            "left",
-            "right"
+            "list",
+            "current",
+            "recent",
+            "info",
+            "settings",
+            "force_stop",
+            "uninstall",
+            "clear_cache",
+            "clear_data",
+            "install"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "query": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "action"
+      ]
+    }
+  },
+  {
+    "name": "device",
+    "description": "Phone controls, no navigating: status; toggle name=wifi|bluetooth|airplane|torch|location|hotspot|dnd|rotation|battery_saver|dark_mode|mobile_data value=on|off; volume value=0-100|up|down|mute (stream=ring|alarm); brightness value=0-100|auto; media value=play_pause|next|previous; torch value=on|off; ringer value=ring|vibrate|silent; wake; unlock (pin; remember saves it); alarm value=07:30 (label); timer value=90s|5m.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "status",
+            "toggle",
+            "volume",
+            "brightness",
+            "media",
+            "torch",
+            "ringer",
+            "wake",
+            "unlock",
+            "alarm",
+            "timer"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        },
+        "stream": {
+          "type": "string"
+        },
+        "pin": {
+          "type": "string"
+        },
+        "remember": {
+          "type": "boolean"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "action"
+      ]
+    }
+  },
+  {
+    "name": "notifications",
+    "description": "Notifications: list (app filter) gives [nN] lines with buttons; open id, reply id text, press id button, dismiss id, clear_all.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "list",
+            "open",
+            "reply",
+            "press",
+            "dismiss",
+            "clear_all"
           ]
         },
         "id": {
-          "type": "integer",
-          "description": "Scroll inside this list."
+          "type": "string",
+          "description": "nN from list."
+        },
+        "app": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "button": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  {
+    "name": "call",
+    "description": "Call number (or to = contact name); action end hangs up, answer picks up.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "number": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "dial",
+            "end",
+            "answer"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "message",
+    "description": "Send a message in one call: app = sms (default), whatsapp, email, telegram or any app (share screen); to = number, contact, email or @user. send=false only fills it in.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "app": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "subject": {
+          "type": "string"
+        },
+        "send": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -243,29 +601,66 @@
     }
   },
   {
-    "name": "wait_for",
-    "description": "Wait until text appears (or disappears with gone=true). Default timeout 10000 ms.",
+    "name": "file",
+    "description": "Files. send: url (or base64 data, small) to the phone; media shows first in Gallery and app pickers. get: phone file (path or latest) to you as a download url; view shows an image. list: newest files (dir) + upload command for local files. open: file in an app. share: file to an app's share screen (post on Instagram): app, text. delete: path.",
     "inputSchema": {
       "type": "object",
       "properties": {
-        "text": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "send",
+            "get",
+            "list",
+            "open",
+            "share",
+            "delete"
+          ]
+        },
+        "url": {
           "type": "string"
         },
-        "gone": {
+        "data": {
+          "type": "string",
+          "description": "base64, up to ~15 MB."
+        },
+        "name": {
+          "type": "string",
+          "description": "File name."
+        },
+        "path": {
+          "type": "string"
+        },
+        "latest": {
+          "type": "string",
+          "enum": [
+            "photo",
+            "video",
+            "screenshot",
+            "download"
+          ]
+        },
+        "view": {
           "type": "boolean"
         },
-        "timeout_ms": {
-          "type": "integer"
+        "dir": {
+          "type": "string"
+        },
+        "app": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
         }
       },
       "required": [
-        "text"
+        "action"
       ]
     }
   },
   {
     "name": "run_steps",
-    "description": "Run several actions in one call. steps = [{tool, args, expect?}]; expect = text that must be on screen after that step. Stops at the first failure and reports it. Use this whenever you already know the next steps.",
+    "description": "Several actions in one call: steps = [{tool, args, expect?}] (expect = text that must then show). Stops at the first failure. save_as keeps them as a routine.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -288,6 +683,9 @@
               "tool"
             ]
           }
+        },
+        "save_as": {
+          "type": "string"
         }
       },
       "required": [
@@ -296,8 +694,45 @@
     }
   },
   {
+    "name": "routine",
+    "description": "Your own saved buttons: save name, steps (as run_steps, {{param}} placeholders); run name, args={param: value} = whole sequence in one call; list, show, delete.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "list",
+            "show",
+            "save",
+            "run",
+            "delete"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "args": {
+          "type": "object"
+        },
+        "description": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "action"
+      ]
+    }
+  },
+  {
     "name": "ask_user",
-    "description": "Hand control to the human (OTP, CAPTCHA, login, payment, anything risky or unclear). Shows your message on the phone and waits until they tap Done. Returns the screen after.",
+    "description": "Hand over to the human (OTP, CAPTCHA, login, payment). Shows your message, waits for Done, returns the screen. wait=false only shows it.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -307,59 +742,13 @@
         "timeout_s": {
           "type": "integer",
           "description": "Default 300."
+        },
+        "wait": {
+          "type": "boolean"
         }
       },
       "required": [
         "message"
-      ]
-    }
-  },
-  {
-    "name": "file",
-    "description": "Move files between you and the phone. send: put a file on the phone from url (or data=base64, small files); photos/videos land in Pictures/VAYU or Movies/VAYU so Gallery and app pickers (Instagram, WhatsApp) show them first. To send a local file from a shell, upload it first with the curl line that action=list prints, then send its url. get: copy a phone file to you (path, or latest=photo|video|screenshot|download); returns a download url valid 1 h; view=true also shows an image. list: newest files on the phone (dir optional) plus the upload command.",
-    "inputSchema": {
-      "type": "object",
-      "properties": {
-        "action": {
-          "type": "string",
-          "enum": [
-            "send",
-            "get",
-            "list"
-          ]
-        },
-        "url": {
-          "type": "string"
-        },
-        "data": {
-          "type": "string",
-          "description": "base64 file content (send, up to ~15 MB)."
-        },
-        "name": {
-          "type": "string",
-          "description": "File name with extension (send)."
-        },
-        "path": {
-          "type": "string"
-        },
-        "latest": {
-          "type": "string",
-          "enum": [
-            "photo",
-            "video",
-            "screenshot",
-            "download"
-          ]
-        },
-        "view": {
-          "type": "boolean"
-        },
-        "dir": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "action"
       ]
     }
   }

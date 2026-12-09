@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
+import androidx.core.content.FileProvider
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -235,6 +237,50 @@ object Files {
             }
         }
         return Result(sb.toString().trimEnd())
+    }
+
+    // ------------------------------------------------------------------ open / share / delete
+
+    /** Opens a phone file in an app, or hands it to an app's share screen (post to Instagram, send on WhatsApp). */
+    suspend fun openOrShare(ctx: Context, a: JSONObject, act: String): ToolRouter.Out {
+        needAccess(ctx)
+        val src = pick(ctx, a)
+        val f = File(src.path)
+        if (!f.isFile) throw ToolError("No file at ${src.path}.")
+        val mime = src.mime ?: mimeOf(src.name) ?: "*/*"
+        val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f)
+        val appName = a.optString("app").trim()
+        val pkg = if (appName.isEmpty()) null else (Apps.resolve(ctx, appName)?.pkg ?: throw ToolError("No app \"$appName\" installed."))
+        val intent = if (act == "open") {
+            Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime)
+        } else {
+            Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri).apply {
+                a.optString("text").takeIf { it.isNotBlank() }?.let { putExtra(Intent.EXTRA_TEXT, it) }
+            }
+        }
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        if (pkg != null) intent.setPackage(pkg)
+        val launch = if (pkg == null && act == "share") Intent.createChooser(intent, "Share").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) else intent
+        val before = ToolRouter.tracker.last
+        Agent.touch("${if (act == "open") "opening" else "sharing"} ${src.name.take(24)}")
+        ToolRouter.start(launch, if (act == "open") "open ${src.name}" else "share ${src.name}")
+        val (after, ms) = ToolRouter.settledSnap(500, 7000)
+        return ToolRouter.Out("✓ ${if (act == "open") "opened" else "shared"} ${src.name}${if (pkg != null) " → $appName" else ""} · ${ms}ms\n" +
+            ToolRouter.diffSince(before, after))
+    }
+
+    fun delete(ctx: Context, a: JSONObject): Result {
+        needAccess(ctx)
+        val path = a.optString("path").trim().ifEmpty { throw ToolError("delete needs path (see file action=list)") }
+        val f = File(if (path.startsWith("/")) path else "$root/$path")
+        if (!f.isFile) throw ToolError("No file at ${f.path}.")
+        val size = f.length()
+        // Remove the MediaStore row too, so Gallery and pickers forget it.
+        try {
+            ctx.contentResolver.delete(MediaStore.Files.getContentUri("external"), "${MediaStore.MediaColumns.DATA}=?", arrayOf(f.absolutePath))
+        } catch (_: Exception) { }
+        if (f.exists() && !f.delete()) throw ToolError("Android refused to delete ${f.path}.")
+        return Result("✓ deleted ${f.path} (${human(size)})")
     }
 
     // ------------------------------------------------------------------ util

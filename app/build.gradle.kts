@@ -19,6 +19,8 @@ android {
         versionCode = 200
         versionName = "2.0.0"
         buildConfigField("String", "DEFAULT_RELAY_URL", "\"$relayUrl\"")
+        // Real phones (64/32-bit ARM) and the x86_64 emulator; drops the OCR library's other ABIs.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
 
     signingConfigs {
@@ -58,6 +60,11 @@ android {
     lint {
         abortOnError = false
     }
+
+    // Compress the OCR engine's native libraries inside the APK (half the download size).
+    packaging {
+        jniLibs { useLegacyPackaging = true }
+    }
 }
 
 kotlin {
@@ -74,8 +81,9 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    // On-device OCR via Google Play services (model downloaded by Play services, keeps APK small).
-    implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")
+    // On-device OCR with the model inside the APK: works offline, on phones without Play services
+    // and from the first call (no model download).
+    implementation("com.google.mlkit:text-recognition:16.0.1")
 
     testImplementation("junit:junit:4.13.2")
 }
