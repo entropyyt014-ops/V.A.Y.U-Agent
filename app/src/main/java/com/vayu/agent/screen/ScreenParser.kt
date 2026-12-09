@@ -18,7 +18,37 @@ object ScreenParser {
     fun parse(root: UiNode, screen: Box): List<Element> {
         val out = ArrayList<Element>()
         visit(root, screen, out)
-        return dedupe(out)
+        return mergeRuns(dedupe(out))
+    }
+
+    /**
+     * Joins consecutive plain-text pieces on the same line into one element: animated headings
+     * split per letter ("G","r","e","a","t") and sentences split into spans. Saves a line each.
+     */
+    private fun mergeRuns(list: List<Element>): List<Element> {
+        val out = ArrayList<Element>(list.size)
+        for (e in list) {
+            val p = out.lastOrNull()
+            if (p != null && p.role == "text" && e.role == "text" && p.flags.isEmpty() && e.flags.isEmpty() &&
+                sameLine(p.box, e.box) && p.label.length + e.label.length <= MAX_LABEL
+            ) {
+                // Letters of one word touch each other; separate words/spans have a gap.
+                val glue = if (e.label.length == 1 && e.box.l - p.box.r <= e.box.h / 6) "" else " "
+                out[out.size - 1] = p.copy(
+                    label = p.label + glue + e.label,
+                    box = Box(minOf(p.box.l, e.box.l), minOf(p.box.t, e.box.t), maxOf(p.box.r, e.box.r), maxOf(p.box.b, e.box.b)),
+                )
+                continue
+            }
+            out += e
+        }
+        return out
+    }
+
+    private fun sameLine(a: Box, b: Box): Boolean {
+        val overlap = minOf(a.b, b.b) - maxOf(a.t, b.t)
+        val gap = b.l - a.r
+        return overlap * 2 >= minOf(a.h, b.h) && gap >= -4 && gap <= maxOf(a.h, b.h)
     }
 
     private fun visit(n: UiNode, screen: Box, out: MutableList<Element>) {

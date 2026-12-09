@@ -150,6 +150,17 @@ object ToolRouter {
             ms += svc().settle(quiet, 2500, minMs = 50, since = mark, firstEventMs = 1500)
             if (svc().lastEventAt >= mark) s = snap()
         }
+        // A window change (new activity / app) often starts a few hundred ms after the tap,
+        // after a first small reaction such as the keyboard closing. Catch it instead of
+        // returning the in-between screen.
+        if (before != null && before.info.pkg == s.info.pkg) {
+            val mark = SystemClock.uptimeMillis()
+            val t = svc().waitWindowSince(mark, 350)
+            if (t > 0) {
+                ms += (SystemClock.uptimeMillis() - mark) + svc().settle(quiet, 3000, minMs = 50, since = t)
+                s = snap()
+            }
+        }
         // No window at all yet (app still drawing): poll briefly instead of reporting an empty screen.
         val t0 = SystemClock.uptimeMillis()
         while (s.elements.isEmpty() && SystemClock.uptimeMillis() - t0 < 4000) {
@@ -267,8 +278,8 @@ object ToolRouter {
             s.overlay.tapFx(t.x, t.y, holdMs)
             s.tapAt(t.x, t.y, holdMs)
         }
+        val act = if (holdMs > 0) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK
         if (!ok) {
-            val act = if (holdMs > 0) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK
             if (t.node?.performAction(act) != true) throw ToolError("Tap was rejected by the system at ${t.x},${t.y}.")
         }
         val (after, ms) = settledSnap()
@@ -295,8 +306,10 @@ object ToolRouter {
         fun match(label: String): Boolean = if (exact) {
             label.equals(q, true) || label.split(" · ").any { it.equals(q, true) }
         } else label.contains(q, true)
+        fun whole(l: String) = l.equals(q, true) || l.split(" · ").any { it.equals(q, true) }
+        // Exact label first ("Wallpapers" must not pick "Live Wallpapers"), then tappable ones.
         val hits = s.elements.filter { match(it.label) || (it.value?.let(::match) ?: false) }
-            .sortedByDescending { it.actionable }
+            .sortedWith(compareByDescending<Element> { whole(it.label) }.thenByDescending { it.actionable })
         if (hits.isNotEmpty()) {
             val e = hits.getOrNull(idx) ?: throw ToolError("Only ${hits.size} matches for \"$q\".")
             return tapTarget(target(e.id), 0, "tapped")
@@ -496,7 +509,8 @@ object ToolRouter {
         val t0 = SystemClock.uptimeMillis()
         while (true) {
             val s = snap()
-            val present = s.elements.any { it.label.contains(q, true) || (it.value?.contains(q, true) ?: false) }
+            // Inputs are skipped: the text the AI just typed must not satisfy its own wait.
+            val present = s.elements.any { it.role != "input" && (it.label.contains(q, true) || (it.value?.contains(q, true) ?: false)) }
             if (present != gone) {
                 return Out("✓ \"$q\" ${if (gone) "gone" else "visible"} after ${SystemClock.uptimeMillis() - t0}ms\n" + diffSince(before, s))
             }

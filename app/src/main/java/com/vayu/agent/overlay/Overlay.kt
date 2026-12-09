@@ -62,7 +62,7 @@ class Overlay(private val svc: AccessibilityService) {
         PixelFormat.TRANSLUCENT,
     ).apply {
         gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-        y = (30 * d).toInt()
+        y = Prefs.pillY
     }
 
     fun attach() {
@@ -77,6 +77,21 @@ class Overlay(private val svc: AccessibilityService) {
         }
         pill.done.setOnClickListener { Agent.finishHandoff(true) }
         pill.cant.setOnClickListener { Agent.finishHandoff(false) }
+        // Drag the pill (by its status text) anywhere up/down the screen if it covers something.
+        var downY = 0f; var startY = 0
+        pill.setOnTouchListener { _, ev ->
+            when (ev.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> { downY = ev.rawY; startY = pillLp.y; true }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val max = svc.resources.displayMetrics.heightPixels - pill.height
+                    pillLp.y = (startY + (ev.rawY - downY).toInt()).coerceIn(0, max.coerceAtLeast(0))
+                    try { wm.updateViewLayout(pill, pillLp) } catch (_: Exception) { }
+                    true
+                }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> { Prefs.pillY = pillLp.y; true }
+                else -> false
+            }
+        }
 
         scope.launch {
             combine(Agent.control, Agent.status, Agent.step, Agent.handoffMessage) { c, s, st, ask -> Quad(c, s, st, ask) }
@@ -161,6 +176,9 @@ class Overlay(private val svc: AccessibilityService) {
         val hit = withContext(Dispatchers.Main) { points.any { (x, y) -> onPill(x, y) } }
         if (!hit) return block()
         setPillTouchable(false)
+        // The input system applies the new window flags asynchronously; a gesture sent at once
+        // can still be swallowed by the pill.
+        delay(80)
         try { return block() } finally { setPillTouchable(true) }
     }
 
@@ -178,21 +196,31 @@ class Overlay(private val svc: AccessibilityService) {
         try { wm.updateViewLayout(pill, pillLp) } catch (_: Exception) { }
     }
 
-    private var pillWasVisible = View.GONE
-    fun hideForCapture() {
+    /**
+     * Blank both overlays for a screenshot. Draw-level hiding (not window visibility, which
+     * the compositor applied late or not at all in tests) and then wait for real frames.
+     */
+    suspend fun hideForCapture() {
         capturing = true
-        svc.mainExecutor.execute {
-            pointer.visibility = View.INVISIBLE
-            pillWasVisible = pill.visibility
-            pill.visibility = View.INVISIBLE
+        main {
+            pointer.suppressed = true
+            pill.alpha = 0f
         }
+        repeat(3) { awaitFrame() }
+        delay(40)
     }
 
     fun showAfterCapture() {
         svc.mainExecutor.execute {
-            pointer.visibility = if (Prefs.pointerEnabled && Agent.control.value != Control.KILLED) View.VISIBLE else View.GONE
-            pill.visibility = pillWasVisible
+            pointer.suppressed = false
+            pill.alpha = 1f
             capturing = false
+        }
+    }
+
+    private suspend fun awaitFrame() = withContext(Dispatchers.Main) {
+        suspendCancellableCoroutine { cont ->
+            android.view.Choreographer.getInstance().postFrameCallback { if (cont.isActive) cont.resume(Unit) }
         }
     }
 

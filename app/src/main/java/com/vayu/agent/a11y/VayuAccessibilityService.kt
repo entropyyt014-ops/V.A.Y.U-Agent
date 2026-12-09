@@ -40,6 +40,9 @@ class VayuAccessibilityService : AccessibilityService() {
 
     @Volatile var lastEventAt: Long = SystemClock.uptimeMillis()
         private set
+    /** Last time a window opened/changed (activity start, dialog): a navigation is in progress. */
+    @Volatile var lastWindowAt: Long = 0
+        private set
     lateinit var overlay: Overlay
         private set
     private val volumePresses = ArrayDeque<Long>()
@@ -66,6 +69,7 @@ class VayuAccessibilityService : AccessibilityService() {
             AccessibilityEvent.TYPE_VIEW_SCROLLED,
             AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> lastEventAt = SystemClock.uptimeMillis()
         }
+        if (e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) lastWindowAt = SystemClock.uptimeMillis()
     }
 
     override fun onInterrupt() {}
@@ -181,6 +185,17 @@ class VayuAccessibilityService : AccessibilityService() {
         }
     }
 
+    /** Waits up to [ms] for a window change after [since]; returns its time, or 0. */
+    suspend fun waitWindowSince(since: Long, ms: Long): Long {
+        val end = SystemClock.uptimeMillis() + ms
+        while (true) {
+            val w = lastWindowAt
+            if (w >= since && w > 0) return w
+            if (SystemClock.uptimeMillis() >= end) return 0
+            delay(30)
+        }
+    }
+
     // ---------- actions ----------
 
     suspend fun gesture(path: Path, durationMs: Long): Boolean = suspendCancellableCoroutine { cont ->
@@ -239,7 +254,6 @@ class VayuAccessibilityService : AccessibilityService() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
         overlay.hideForCapture()
         try {
-            delay(60) // let one frame render without the overlay
             return suspendCancellableCoroutine { cont ->
                 takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
                     override fun onSuccess(result: ScreenshotResult) {

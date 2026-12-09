@@ -124,4 +124,14 @@ class ScreenTest {
         )
         assertTrue(ScreenParser.parse(root, screen).isEmpty())
     }
+
+    @Test fun perLetterHeadingIsMergedAndSeparateLinesAreNot() {
+        val letters = "Great!".mapIndexed { i, c ->
+            UiNode(cls = "android.widget.TextView", text = c.toString(), bounds = Box(100 + i * 30, 300, 130 + i * 30, 360), visible = true)
+        }
+        val other = UiNode(cls = "android.widget.TextView", text = "Care report", bounds = Box(100, 500, 400, 560), visible = true)
+        val root = UiNode(cls = "android.widget.FrameLayout", bounds = screen, visible = true, children = letters + other)
+        val labels = ScreenParser.parse(root, screen).map { it.label }
+        assertEquals(listOf("Great!", "Care report"), labels)
+    }
 }

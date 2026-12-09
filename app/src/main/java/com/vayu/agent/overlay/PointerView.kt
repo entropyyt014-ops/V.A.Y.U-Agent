@@ -36,6 +36,9 @@ class PointerView(ctx: Context) : View(ctx) {
     private var lastActive = 0L
     var waiting = false
         set(v) { field = v; invalidate() }
+    /** Draw nothing (screenshots). Window visibility alone did not hide it on Android 11. */
+    var suppressed = false
+        set(v) { field = v; invalidate() }
 
     private var target: RectF? = null
     private var targetLabel: String? = null
@@ -127,6 +130,7 @@ class PointerView(ctx: Context) : View(ctx) {
     private fun now() = SystemClock.uptimeMillis()
 
     override fun onDraw(canvas: Canvas) {
+        if (suppressed) return
         getLocationOnScreen(origin)
         canvas.save()
         canvas.translate(-origin[0].toFloat(), -origin[1].toFloat())

@@ -28,18 +28,18 @@ class ControlPill(ctx: Context) : LinearLayout(ctx) {
     init {
         orientation = VERTICAL
         background = GradientDrawable().apply {
-            cornerRadius = 22 * d
+            cornerRadius = 18 * d
             setColor(Color.parseColor("#EE16131F"))
             setStroke((1.2f * d).toInt(), Color.parseColor("#668B5CF6"))
         }
-        setPadding((10 * d).toInt(), (6 * d).toInt(), (6 * d).toInt(), (6 * d).toInt())
+        setPadding((10 * d).toInt(), (3 * d).toInt(), (4 * d).toInt(), (3 * d).toInt())
         elevation = 8 * d
 
         val row = LinearLayout(ctx).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         dot.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(PointerView.ACCENT) }
         row.addView(dot, LayoutParams((9 * d).toInt(), (9 * d).toInt()).apply { marginEnd = (8 * d).toInt() })
         status.apply {
-            setTextColor(Color.WHITE); textSize = 13f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+            setTextColor(Color.WHITE); textSize = 12f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
             maxWidth = (resources.displayMetrics.widthPixels * 0.48f).toInt()
         }
         row.addView(status, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginEnd = (8 * d).toInt() })
@@ -75,9 +75,9 @@ class ControlPill(ctx: Context) : LinearLayout(ctx) {
     }
 
     private fun button(label: String, bg: Int) = TextView(context).apply {
-        text = label; setTextColor(Color.WHITE); textSize = 13f; typeface = Typeface.DEFAULT_BOLD
+        text = label; setTextColor(Color.WHITE); textSize = 12f; typeface = Typeface.DEFAULT_BOLD
         gravity = Gravity.CENTER
-        setPadding((12 * d).toInt(), (7 * d).toInt(), (12 * d).toInt(), (7 * d).toInt())
+        setPadding((11 * d).toInt(), (4 * d).toInt(), (11 * d).toInt(), (4 * d).toInt())
         background = GradientDrawable().apply { cornerRadius = 18 * d; setColor(bg) }
         isClickable = true
     }

@@ -34,6 +34,11 @@ object Prefs {
         get() = sp.getBoolean("pointer", true)
         set(v) = sp.edit().putBoolean("pointer", v).apply()
 
+    /** Pill position from the top (px). 0 = over the status bar, out of the app's way. */
+    var pillY: Int
+        get() = sp.getInt("pill_y", 0)
+        set(v) = sp.edit().putInt("pill_y", v).apply()
+
     /** False after the kill switch; survives restarts until the user re-arms in the app. */
     var armed: Boolean
         get() = sp.getBoolean("armed", true)

@@ -58,6 +58,10 @@ object Ocr {
                     Line(l.text.trim(), Box(bb.left, bb.top, bb.right, bb.bottom))
                 }
             }.filter { it.text.isNotEmpty() }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw ToolError("Text not in the accessibility tree, and OCR is unavailable on this phone (${e.message?.take(60)}).")
         } finally {
             rec.close()
         }
