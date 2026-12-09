@@ -2,8 +2,11 @@ package com.vayu.agent.ui
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.NotificationManager
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -13,29 +16,38 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -54,19 +66,29 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.toSize
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vayu.agent.a11y.VayuAccessibilityService
 import com.vayu.agent.core.Agent
 import com.vayu.agent.core.AgentService
 import com.vayu.agent.core.Conn
 import com.vayu.agent.core.Control
+import com.vayu.agent.core.LogEntry
+import com.vayu.agent.core.NotifListener
 import com.vayu.agent.core.Prefs
 import com.vayu.agent.net.Relay
 import kotlinx.coroutines.delay
@@ -75,19 +97,14 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val Bg = Color(0xFF0E0C14)
-private val Card = Color(0xFF17141F)
-private val Line = Color(0xFF2A2536)
-private val Accent = Color(0xFF8B5CF6)
-private val Muted = Color(0xFF9A93A8)
-private val Good = Color(0xFF22C55E)
-private val Warn = Color(0xFFF59E0B)
-private val Bad = Color(0xFFEF4444)
-
 class MainActivity : ComponentActivity() {
     private var resumeTick by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -95,7 +112,7 @@ class MainActivity : ComponentActivity() {
         handleLink(intent)
         AgentService.start(this)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Bg, surface = Card)) {
+            MaterialTheme(colorScheme = darkColorScheme(primary = Air.Cyan, background = Air.Night, surface = Air.Night)) {
                 Home(resumeTick)
             }
         }
@@ -123,13 +140,44 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+// ---------------------------------------------------------------- what is granted
+
 private fun a11yOn(ctx: Context): Boolean {
     if (VayuAccessibilityService.instance != null) return true
     val s = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
     return s.split(':').any { it.startsWith(ctx.packageName + "/") }
 }
 
-private fun batteryOk(ctx: Context) = ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
+private val CALL_PERMS = arrayOf(Manifest.permission.CALL_PHONE, Manifest.permission.ANSWER_PHONE_CALLS, Manifest.permission.READ_CONTACTS)
+
+private data class Access(
+    val screen: Boolean, val battery: Boolean, val files: Boolean, val notifications: Boolean,
+    val calls: Boolean, val settings: Boolean, val dnd: Boolean,
+) {
+    val essentials get() = screen && battery
+    val all get() = screen && battery && files && notifications && calls && settings && dnd
+
+    companion object {
+        fun of(ctx: Context) = Access(
+            screen = a11yOn(ctx),
+            battery = ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName),
+            files = com.vayu.agent.tools.Files.hasAccess(ctx),
+            notifications = NotifListener.enabled(ctx),
+            calls = CALL_PERMS.all { ctx.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED },
+            settings = Settings.System.canWrite(ctx),
+            dnd = ctx.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted,
+        )
+    }
+}
+
+/** "Galaxy A30" on Samsung (the name set in Settings › About phone), else the model. */
+private fun deviceName(ctx: Context): String =
+    Settings.Global.getString(ctx.contentResolver, Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() } ?: Build.MODEL
+
+private fun reducedMotion(ctx: Context) =
+    Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+
+// ---------------------------------------------------------------- screen
 
 @Composable
 private fun Home(tick: Int) {
@@ -138,225 +186,317 @@ private fun Home(tick: Int) {
     val detail by Agent.connDetail.collectAsStateWithLifecycle()
     val control by Agent.control.collectAsStateWithLifecycle()
     val status by Agent.status.collectAsStateWithLifecycle()
+    val ask by Agent.handoffMessage.collectAsStateWithLifecycle()
     val log by Agent.log.collectAsStateWithLifecycle()
-    var a11y by remember { mutableStateOf(a11yOn(ctx)) }
-    var battery by remember { mutableStateOf(batteryOk(ctx)) }
-    var files by remember { mutableStateOf(com.vayu.agent.tools.Files.hasAccess(ctx)) }
+    var access by remember { mutableStateOf(Access.of(ctx)) }
     LaunchedEffect(tick) {
-        while (true) {
-            a11y = a11yOn(ctx); battery = batteryOk(ctx); files = com.vayu.agent.tools.Files.hasAccess(ctx)
-            delay(1500)
-        }
+        while (true) { access = Access.of(ctx); delay(1500) }
     }
 
-    Column(
-        Modifier.fillMaxSize().background(Bg).statusBarsPadding().navigationBarsPadding()
-            .verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Header(conn, control)
-        if (!a11y || !battery || !files) SetupCard(a11y, battery, files)
-        ControlCard(control, status)
-        androidx.compose.runtime.key(tick) { ConnectCard(conn, detail) }
-        PointerCard()
-        ActivityCard(log)
-        Text(
-            "Kill switch: hold STOP on the pill, the \"Kill VAYU\" Quick Settings tile, Kill in the notification, or Volume Down 3× fast.",
-            color = Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 12.dp),
+    val air = remember { AirState() }
+    // The air takes the color of the agent's state.
+    val (t1, t2, t3) = when {
+        control == Control.KILLED || control == Control.STOPPED -> Triple(Air.Red, Color(0xFF5B4B9A), Color(0xFF8A2440))
+        control == Control.HANDOFF -> Triple(Air.Amber, Air.Rose, Air.Violet)
+        control == Control.PAUSED -> Triple(Air.Amber, Air.Violet, Air.Cyan)
+        conn != Conn.ONLINE -> Triple(Color(0xFF5E6A9C), Color(0xFF4A3F8F), Color(0xFF2F5E7A))
+        else -> Triple(Air.Cyan, Air.Violet, Air.Rose)
+    }
+    LaunchedEffect(t1, t2, t3) {
+        val s1 = air.c1; val s2 = air.c2; val s3 = air.c3
+        animate(0f, 1f, animationSpec = tween(900)) { v, _ -> air.c1 = lerp(s1, t1, v); air.c2 = lerp(s2, t2, v); air.c3 = lerp(s3, t3, v) }
+    }
+    // One breeze each time the screen opens, then the air rests (no idle animation, no battery cost).
+    LaunchedEffect(tick) {
+        if (reducedMotion(ctx)) return@LaunchedEffect
+        val from = air.phase
+        animate(from, from + 0.4f, animationSpec = tween(4200, easing = FastOutSlowInEasing)) { v, _ -> air.phase = v }
+    }
+
+    Box(Modifier.fillMaxSize().background(Air.Deep).onSizeChanged { air.screen = it.toSize() }) {
+        AirBackground(air)
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                .statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Spacer(Modifier.height(10.dp))
+            TopBar(conn, control, air)
+            Hero(conn, control, status, ask, air)
+            if (!access.all) SetupSheet(access, air)
+            androidx.compose.runtime.key(tick) { ConnectSheet(conn, detail, air) }
+            PointerSheet(air)
+            ActivitySheet(log, air)
+            Text(
+                "Kill switch without this app: hold STOP on the floating pill, the Kill VAYU tile in Quick Settings, " +
+                    "Kill in VAYU's notification, or Volume Down three times fast.",
+                color = Air.Mist, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(horizontal = 4.dp),
+            )
+            Spacer(Modifier.height(20.dp))
+        }
+        // Content scrolls under the system bars; fade it out there so icons and buttons stay legible.
+        Box(
+            Modifier.align(Alignment.TopCenter).fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars)
+                .background(Brush.verticalGradient(listOf(Air.Deep.copy(alpha = 0.85f), Air.Deep.copy(alpha = 0.0f)))),
+        )
+        Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().windowInsetsBottomHeight(WindowInsets.navigationBars)
+                .background(Brush.verticalGradient(listOf(Air.Deep.copy(alpha = 0.0f), Air.Deep.copy(alpha = 0.92f)))),
         )
     }
 }
 
 @Composable
-private fun Header(conn: Conn, control: Control) {
-    val (label, color) = when {
-        control == Control.KILLED -> "Killed" to Bad
-        control == Control.PAUSED -> "You have control" to Warn
-        control == Control.STOPPED -> "Stopped" to Bad
-        control == Control.HANDOFF -> "Needs you" to Warn
-        conn == Conn.ONLINE -> "Online" to Good
-        conn == Conn.CONNECTING -> "Connecting" to Warn
-        conn == Conn.NO_RELAY -> "No relay set" to Warn
-        else -> "Offline" to Bad
-    }
+private fun TopBar(conn: Conn, control: Control, air: AirState) {
+    val (label, color) = stateChip(conn, control)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text("VAYU", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Black)
-            Text("${Build.MANUFACTURER} ${Build.MODEL} · AI phone agent", color = Muted, fontSize = 13.sp)
+            Text(
+                "vayu",
+                style = TextStyle(
+                    brush = Brush.linearGradient(listOf(Air.Ink, air.c1, air.c2)),
+                    fontSize = 44.sp, fontWeight = FontWeight.Thin, letterSpacing = 9.sp,
+                ),
+            )
+            Text(deviceName(LocalContext.current), color = Air.Mist, fontSize = 13.sp)
         }
         Row(
-            Modifier.clip(RoundedCornerShape(50)).background(color.copy(alpha = 0.15f)).padding(horizontal = 12.dp, vertical = 7.dp),
+            Modifier.liquidGlass(air, 50.dp, color, 0.10f, lens = 1.2f, rim = 6.dp).padding(horizontal = 13.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.size(8.dp).clip(CircleShape).background(color))
-            Spacer(Modifier.width(7.dp))
-            Text(label, color = color, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Spacer(Modifier.width(8.dp))
+            Text(label, color = Air.Ink, fontWeight = FontWeight.Medium, fontSize = 13.sp)
         }
     }
 }
 
+private fun stateChip(conn: Conn, control: Control): Pair<String, Color> = when {
+    control == Control.KILLED -> "Off" to Air.Red
+    control == Control.PAUSED -> "You have it" to Air.Amber
+    control == Control.STOPPED -> "Stopped" to Air.Red
+    control == Control.HANDOFF -> "Needs you" to Air.Amber
+    conn == Conn.ONLINE -> "Online" to Air.Mint
+    conn == Conn.CONNECTING -> "Connecting" to Air.Amber
+    conn == Conn.NO_RELAY -> "No relay" to Air.Amber
+    else -> "Offline" to Air.Red
+}
+
+/** The one bold element: a thick lens saying who has the phone, with the controls that change it. */
 @Composable
-private fun Section(title: String, content: @Composable () -> Unit) {
+private fun Hero(conn: Conn, control: Control, status: String, ask: String?, air: AirState) {
+    val ctx = LocalContext.current
+    val (title, line) = when (control) {
+        Control.KILLED -> "VAYU is off." to "Nothing runs and your AI is disconnected until you turn it back on."
+        Control.STOPPED -> "Stopped." to "Your AI's actions are refused until you hand the phone back."
+        Control.PAUSED -> "You have the phone." to "Your AI waits until you hand it back."
+        Control.HANDOFF -> "Your AI needs you." to (ask ?: "Do the step it asked for, then tap Done.")
+        Control.ACTIVE -> if (conn == Conn.ONLINE) "Your AI can use this phone." to "Now: $status"
+        else "Your AI can't reach this phone." to "Check the relay link below."
+    }
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Card)
-            .border(1.dp, Line, RoundedCornerShape(18.dp)).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        Modifier.fillMaxWidth().liquidGlass(air, 34.dp, Color.White, 0.06f, lens = 1.17f, rim = 16.dp).padding(22.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text(title.uppercase(), color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+        Text(title, color = Air.Ink, fontSize = 29.sp, lineHeight = 34.sp, fontWeight = FontWeight.Light)
+        Text(line, color = Air.Mist, fontSize = 15.sp, lineHeight = 21.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            when (control) {
+                Control.KILLED -> Action("Turn VAYU back on", Air.Mint, air, Modifier.weight(1f)) { Agent.rearm(ctx) }
+                Control.HANDOFF -> {
+                    Action("Done", Air.Mint, air, Modifier.weight(1f)) { Agent.finishHandoff(true) }
+                    Action("I can't", Color.White, air, Modifier.weight(1f)) { Agent.finishHandoff(false) }
+                }
+                Control.PAUSED, Control.STOPPED -> Action("Hand back to AI", Air.Mint, air, Modifier.weight(1f)) { Agent.resume() }
+                Control.ACTIVE -> {
+                    Action("Take over", Color.White, air, Modifier.weight(1f)) { Agent.takeOver() }
+                    Action("Stop", Air.Red, air, Modifier.weight(1f)) { Agent.stop() }
+                }
+            }
+            if (control != Control.KILLED) {
+                GlassButton(air, Modifier.size(50.dp), tint = Air.Red, tintAlpha = 0.5f, onClick = { Agent.kill(ctx) }) {
+                    PowerIcon(Color.White)
+                }
+            }
+        }
+    }
+}
+
+/** The power symbol, drawn: the font on Android 11 has no glyph for it. */
+@Composable
+private fun PowerIcon(color: Color, modifier: Modifier = Modifier.size(20.dp)) {
+    Canvas(modifier) {
+        val sw = size.minDimension * 0.11f
+        val r = size.minDimension * 0.36f
+        val c = center
+        drawArc(
+            color, startAngle = -50f, sweepAngle = 280f, useCenter = false,
+            topLeft = Offset(c.x - r, c.y - r), size = Size(r * 2, r * 2), style = Stroke(sw, cap = StrokeCap.Round),
+        )
+        drawLine(color, Offset(c.x, c.y - r * 1.25f), Offset(c.x, c.y - r * 0.1f), strokeWidth = sw, cap = StrokeCap.Round)
+    }
+}
+
+@Composable
+private fun Action(text: String, tint: Color, air: AirState, modifier: Modifier, onClick: () -> Unit) {
+    GlassButton(air, modifier.height(50.dp), tint = tint, tintAlpha = if (tint == Color.White) 0.10f else 0.40f, onClick = onClick) {
+        Text(text, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1)
+    }
+}
+
+/** A quieter glass sheet for everything below the hero. */
+@Composable
+private fun Sheet(title: String, air: AirState, content: @Composable () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().liquidGlass(air, 26.dp, Color.White, 0.05f, lens = 1.07f, rim = 8.dp).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(title, color = Air.Ink, fontSize = 17.sp, fontWeight = FontWeight.Medium)
         content()
     }
 }
 
 @SuppressLint("BatteryLife")
 @Composable
-private fun SetupCard(a11y: Boolean, battery: Boolean, files: Boolean) {
+private fun SetupSheet(a: Access, air: AirState) {
     val ctx = LocalContext.current
-    Section("Setup") {
-        Step(
-            done = a11y, title = "Allow VAYU to use the screen",
-            hint = "Accessibility › Installed apps › VAYU agent › On", action = "Open",
-        ) { ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-        Step(
-            done = battery, title = "Keep VAYU running",
-            hint = "Ignore battery optimisation so it stays online 24/7", action = "Allow",
-        ) {
-            ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + ctx.packageName)))
+    val pkg = ctx.packageName
+    fun open(i: Intent, fallback: Intent? = null) {
+        try { ctx.startActivity(i) } catch (_: Exception) { fallback?.let { f -> try { ctx.startActivity(f) } catch (_: Exception) { } } }
+    }
+    Sheet(if (a.essentials) "Give VAYU more reach" else "Finish setup", air) {
+        Step(a.screen, "See and tap the screen", "Accessibility › Installed apps › VAYU › On", air) {
+            open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
-        Step(
-            done = files, title = "Let VAYU move files",
-            hint = "Send videos/photos between your AI and this phone", action = "Allow",
-        ) {
-            if (android.os.Build.VERSION.SDK_INT >= 30) {
-                try {
-                    ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + ctx.packageName)))
-                } catch (_: Exception) {
-                    ctx.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
-                }
+        Step(a.battery, "Stay online all day", "Battery optimisation off for VAYU", air) {
+            open(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$pkg")))
+        }
+        Step(a.files, "Move files with your AI", "Send photos and videos both ways", air) {
+            if (Build.VERSION.SDK_INT >= 30) {
+                open(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$pkg")), Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
             } else {
-                (ctx as? android.app.Activity)?.requestPermissions(
-                    arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE, android.Manifest.permission.WRITE_EXTERNAL_STORAGE), 7,
-                )
+                (ctx as? Activity)?.requestPermissions(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE), 7)
             }
+        }
+        Step(a.notifications, "Read and answer notifications", "Reply, press buttons and clear them without opening apps", air) {
+            val cn = ComponentName(ctx, NotifListener::class.java).flattenToString()
+            if (Build.VERSION.SDK_INT >= 30) {
+                open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, cn),
+                    Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            } else {
+                open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            }
+        }
+        Step(a.calls, "Place and answer calls", "Phone and contacts permissions", air) {
+            (ctx as? Activity)?.requestPermissions(CALL_PERMS, 9)
+        }
+        Step(a.settings, "Change system settings", "Brightness and auto-rotate", air) {
+            open(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$pkg")))
+        }
+        Step(a.dnd, "Silence the ringer", "Do Not Disturb access", air) {
+            open(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
         }
     }
 }
 
 @Composable
-private fun Step(done: Boolean, title: String, hint: String, action: String, onClick: () -> Unit) {
+private fun Step(done: Boolean, title: String, hint: String, air: AirState, onClick: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
-            Modifier.size(22.dp).clip(CircleShape).background(if (done) Good else Line),
+            Modifier.size(24.dp).clip(CircleShape)
+                .background(if (done) Air.Mint else Color.Transparent)
+                .border(1.5.dp, if (done) Air.Mint else Air.Mist.copy(alpha = 0.5f), CircleShape),
             contentAlignment = Alignment.Center,
-        ) { Text(if (done) "✓" else "", color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+        ) { if (done) Text("✓", color = Air.Deep, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, color = Color.White, fontWeight = FontWeight.SemiBold)
-            Text(hint, color = Muted, fontSize = 12.sp)
+            Text(title, color = if (done) Air.Mist else Air.Ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            if (!done) Text(hint, color = Air.Mist, fontSize = 12.sp, lineHeight = 16.sp)
         }
-        if (!done) Pill(action, Accent, onClick)
-    }
-}
-
-@Composable
-private fun ControlCard(control: Control, status: String) {
-    val ctx = LocalContext.current
-    Section("Control") {
-        Text(
-            when (control) {
-                Control.ACTIVE -> "AI may use the phone. Now: $status"
-                Control.PAUSED -> "You have control. The AI waits until you resume."
-                Control.STOPPED -> "Stopped. The AI's actions are refused until you resume."
-                Control.HANDOFF -> "The AI asked for your help — see the pill on screen."
-                Control.KILLED -> "Kill switch is on: disconnected, nothing runs."
-            },
-            color = Color.White, fontSize = 14.sp,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            when (control) {
-                Control.KILLED -> Big("Re-arm VAYU", Good, Modifier.weight(1f)) { Agent.rearm(ctx) }
-                else -> {
-                    if (control == Control.PAUSED || control == Control.STOPPED) {
-                        Big("▶ Resume", Good, Modifier.weight(1f)) { Agent.resume() }
-                    } else {
-                        Big("✋ Take over", Warn, Modifier.weight(1f)) { Agent.takeOver() }
-                        Big("■ Stop", Bad, Modifier.weight(1f)) { Agent.stop() }
-                    }
-                    Big("⏻ Kill", Color(0xFF7F1D1D), Modifier.weight(1f)) { Agent.kill(ctx) }
-                }
+        if (!done) {
+            Spacer(Modifier.width(8.dp))
+            GlassButton(air, tint = Air.Cyan, tintAlpha = 0.22f, onClick = onClick) {
+                Text("Allow", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }
 }
 
 @Composable
-private fun ConnectCard(conn: Conn, detail: String) {
+private fun ConnectSheet(conn: Conn, detail: String, air: AirState) {
     val ctx = LocalContext.current
     var relay by remember { mutableStateOf(Prefs.relayUrl) }
     var url by remember { mutableStateOf(Prefs.mcpUrl) }
     var copied by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    Section("Connect your AI") {
-        Text("1 · Relay server", color = Color.White, fontWeight = FontWeight.SemiBold)
+    Sheet("Connect your AI", air) {
+        Text("Relay server", color = Air.Mist, fontSize = 13.sp)
         OutlinedTextField(
             value = relay, onValueChange = { relay = it }, singleLine = true,
-            placeholder = { Text("https://your-relay.onrender.com", color = Muted) },
-            modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("https://your-relay.onrender.com", color = Air.Mist.copy(alpha = 0.6f)) },
+            modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = Color.White, unfocusedTextColor = Color.White,
-                focusedBorderColor = Accent, unfocusedBorderColor = Line,
+                focusedTextColor = Air.Ink, unfocusedTextColor = Air.Ink, cursorColor = Air.Cyan,
+                focusedBorderColor = Air.Cyan.copy(alpha = 0.8f), unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
+                focusedContainerColor = Color.Black.copy(alpha = 0.18f), unfocusedContainerColor = Color.Black.copy(alpha = 0.12f),
             ),
         )
         if (relay.trim().trimEnd('/') != Prefs.relayUrl) {
-            Pill("Save & connect", Accent) {
+            GlassButton(air, tint = Air.Cyan, tintAlpha = 0.25f, onClick = {
                 Prefs.relayUrl = relay
                 url = Prefs.mcpUrl
                 Relay.restart(ctx)
-            }
+            }) { Text("Save and connect", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp) }
         }
-        Text(
-            if (conn == Conn.ONLINE) "● Connected" else "○ ${detail.ifBlank { conn.name.lowercase() }}",
-            color = if (conn == Conn.ONLINE) Good else Muted, fontSize = 12.sp,
-        )
-        Text("2 · Paste this MCP link into your AI", color = Color.White, fontWeight = FontWeight.SemiBold)
-        Text(
-            url.ifEmpty { "Set the relay first" },
-            color = Accent, fontFamily = FontFamily.Monospace, fontSize = 12.sp,
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Bg).padding(10.dp),
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(7.dp).clip(CircleShape).background(if (conn == Conn.ONLINE) Air.Mint else Air.Mist))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                if (conn == Conn.ONLINE) "Connected to the relay" else detail.ifBlank { conn.name.lowercase().replace('_', ' ') },
+                color = if (conn == Conn.ONLINE) Air.Mint else Air.Mist, fontSize = 13.sp,
+            )
+        }
+        Text("Your MCP link: paste it into your AI", color = Air.Mist, fontSize = 13.sp)
+        SelectionContainer {
+            Text(
+                url.ifEmpty { "Set the relay first" }, color = Air.Ink, fontSize = 13.sp, lineHeight = 18.sp,
+                modifier = Modifier.fillMaxWidth().liquidGlass(air, 16.dp, Color.Black, 0.22f, lens = 1.05f, rim = 5.dp).padding(12.dp),
+            )
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill(if (copied) "Copied ✓" else "Copy", Accent) {
+            GlassButton(air, tint = Air.Cyan, tintAlpha = 0.25f, onClick = {
                 ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("VAYU MCP", url))
                 copied = true
                 scope.launch { delay(1500); copied = false }
-            }
-            Pill("Share", Line) {
+            }) { Text(if (copied) "Copied" else "Copy", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp) }
+            GlassButton(air, onClick = {
                 ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url), "VAYU MCP link"))
-            }
-            Pill("New link", Line) {
-                Prefs.regenerateKey(); url = Prefs.mcpUrl; Relay.restart(ctx)
+            }) { Text("Share", color = Color.White, fontSize = 14.sp) }
+            GlassButton(air, onClick = { Prefs.regenerateKey(); url = Prefs.mcpUrl; Relay.restart(ctx) }) {
+                Text("New link", color = Color.White, fontSize = 14.sp)
             }
         }
         Text(
-            "Claude: Settings › Connectors › Add custom connector.\n" +
-                "ChatGPT: Settings › Connectors › Developer mode › Create.\n" +
+            "Claude: Settings › Connectors › Add custom connector\n" +
+                "ChatGPT: Settings › Connectors › Developer mode › Create\n" +
                 "Claude Code: claude mcp add --transport http vayu <link>",
-            color = Muted, fontSize = 12.sp, lineHeight = 17.sp,
+            color = Air.Mist, fontSize = 12.sp, lineHeight = 18.sp,
         )
     }
 }
 
 @Composable
-private fun PointerCard() {
+private fun PointerSheet(air: AirState) {
     var show by remember { mutableStateOf(Prefs.showMode) }
     var pointer by remember { mutableStateOf(Prefs.pointerEnabled) }
     var vol by remember { mutableStateOf(Prefs.volumeKill) }
     val scope = rememberCoroutineScope()
-    Section("Pointer & safety") {
-        Toggle("Show the AI's pointer", "Cursor, target box, taps and swipes on screen", pointer) { pointer = it; Prefs.pointerEnabled = it }
-        Toggle("Show mode (for recordings)", "Slower, smoother moves. Off = Fast mode", show) { show = it; Prefs.showMode = it }
-        Toggle("Volume-down kill switch", "Press Volume Down 3× within 1.5 s", vol) { vol = it; Prefs.volumeKill = it }
-        Pill("Test pointer", Line) {
-            val svc = VayuAccessibilityService.instance ?: return@Pill
+    Sheet("Pointer and safety", air) {
+        Toggle("Show the AI's pointer", "The glowing cursor, its target and every tap", pointer) { pointer = it; Prefs.pointerEnabled = it }
+        Toggle("Show mode", "Slower, smoother moves for screen recordings", show) { show = it; Prefs.showMode = it }
+        Toggle("Volume Down kill switch", "Press Volume Down three times within 1.5 s", vol) { vol = it; Prefs.volumeKill = it }
+        GlassButton(air, onClick = {
+            val svc = VayuAccessibilityService.instance ?: return@GlassButton
             scope.launch {
                 val b = svc.screenBox()
                 Agent.touch("pointer test")
@@ -368,7 +508,7 @@ private fun PointerCard() {
                 delay(900)
                 svc.overlay.swipeFx(b.w / 2, b.h * 2 / 3, b.w / 2, b.h / 3, 400)
             }
-        }
+        }) { Text("Try the pointer", color = Color.White, fontSize = 14.sp) }
     }
 }
 
@@ -376,49 +516,36 @@ private fun PointerCard() {
 private fun Toggle(title: String, hint: String, value: Boolean, onChange: (Boolean) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(title, color = Color.White, fontWeight = FontWeight.SemiBold)
-            Text(hint, color = Muted, fontSize = 12.sp)
+            Text(title, color = Air.Ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            Text(hint, color = Air.Mist, fontSize = 12.sp, lineHeight = 16.sp)
         }
         Switch(
             checked = value, onCheckedChange = onChange,
-            colors = SwitchDefaults.colors(checkedTrackColor = Accent, uncheckedTrackColor = Line),
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White, checkedTrackColor = Air.Cyan.copy(alpha = 0.55f), checkedBorderColor = Color.White.copy(alpha = 0.35f),
+                uncheckedThumbColor = Air.Mist, uncheckedTrackColor = Color.White.copy(alpha = 0.08f), uncheckedBorderColor = Color.White.copy(alpha = 0.25f),
+            ),
         )
     }
 }
 
 @Composable
-private fun ActivityCard(log: List<com.vayu.agent.core.LogEntry>) {
+private fun ActivitySheet(log: List<LogEntry>, air: AirState) {
     val fmt = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
-    Section("Activity") {
-        if (log.isEmpty()) Text("No actions yet.", color = Muted, fontSize = 13.sp)
+    val tnum = TextStyle(fontFeatureSettings = "tnum")
+    Sheet("What your AI did", air) {
+        if (log.isEmpty()) Text("Nothing yet. Actions appear here as your AI works.", color = Air.Mist, fontSize = 13.sp)
         log.take(25).forEach { e ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(fmt.format(Date(e.time)), color = Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                Text(fmt.format(Date(e.time)), color = Air.Mist, fontSize = 12.sp, style = tnum)
+                Spacer(Modifier.width(10.dp))
+                Box(Modifier.size(7.dp).clip(CircleShape).background(if (e.ok) Air.Mint else Air.Red))
+                Spacer(Modifier.width(10.dp))
+                Text(e.tool, color = Air.Ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.width(8.dp))
-                Box(Modifier.size(7.dp).clip(CircleShape).background(if (e.ok) Good else Bad))
-                Spacer(Modifier.width(8.dp))
-                Text(e.tool, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.width(8.dp))
-                Text(e.note, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                Text("${e.ms}ms", color = Muted, fontSize = 11.sp)
+                Text(e.note, color = Air.Mist, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text("${e.ms} ms", color = Air.Mist, fontSize = 11.sp, style = tnum)
             }
         }
     }
-}
-
-@Composable
-private fun Pill(text: String, color: Color, onClick: () -> Unit) {
-    Text(
-        text, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-        modifier = Modifier.clip(RoundedCornerShape(50)).background(color).clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-    )
-}
-
-@Composable
-private fun Big(text: String, color: Color, modifier: Modifier, onClick: () -> Unit) {
-    Button(
-        onClick = onClick, modifier = modifier.height(48.dp), shape = RoundedCornerShape(14.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = Color.White),
-    ) { Text(text, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1) }
 }

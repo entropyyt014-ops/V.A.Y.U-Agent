@@ -112,10 +112,15 @@ class Overlay(private val svc: AccessibilityService) {
 
     @Volatile private var capturing = false
 
+    private var rendered: Pair<Quad, Boolean>? = null
+
     private fun renderPill(q: Quad) {
         if (capturing) return
         val recent = System.currentTimeMillis() - Agent.lastActivity.value < 8000
         val show = q.c != Control.KILLED && (recent || q.c == Control.PAUSED || q.c == Control.STOPPED || q.c == Control.HANDOFF)
+        // Called every second: touch the views only when something changed (each change re-lays out the window).
+        if (rendered == q to show && pointer.visibility == (if (q.c == Control.KILLED || !Prefs.pointerEnabled) View.GONE else View.VISIBLE)) return
+        rendered = q to show
         pill.visibility = if (show) View.VISIBLE else View.GONE
         pointer.visibility = if (q.c == Control.KILLED || !Prefs.pointerEnabled) View.GONE else View.VISIBLE
         if (!show) return
