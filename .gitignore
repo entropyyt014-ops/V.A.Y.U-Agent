@@ -9,3 +9,4 @@ local.properties
 node_modules/
 .env
 .kotlin/
+vayu-v2-debug.apk
