@@ -33,6 +33,18 @@ Repo: `entropyyt014-ops/V.A.Y.U-Agent` (fork of v1). Working branch: `claude/swe
 2. Five baseline tasks: 3 from Aryan + 2 proposed (Dark mode on; set an alarm for 07:00).
 3. Tool count: prompt lists 16 tools against a ≤15 cap. Proposal: fold `ocr` into `get_screen(ocr=true)`.
 
+## Architecture change (2026-12-09, decided by Aryan)
+
+Brain = any cloud AI (Claude.ai, ChatGPT, Claude Code) over MCP. Cloud AIs cannot reach the phone's LAN, so:
+
+```
+Cloud AI ──HTTPS MCP──> Render relay (public /mcp, bearer token) <──outbound WebSocket── VAYU app on A30
+```
+
+- Relay is a dumb pipe: forwards JSON-RPC to the phone, returns the reply. All tool logic stays in the app.
+- Render free tier sleeps when idle → use a paid instance for 24/7, or swap to Cloudflare Tunnel.
+- Token cost is fixed by the tool design (compact text screen, diffs, run_steps, replay), not by the transport.
+
 ## Design corrections agreed / proposed
 
 - MCP transport: hand-rolled stateless Streamable HTTP (`POST /mcp`, JSON responses, no SSE) on Ktor CIO. Evaluate the official Kotlin MCP SDK first; use it only if it is light enough for the A30.
