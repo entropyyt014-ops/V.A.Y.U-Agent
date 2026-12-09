@@ -32,6 +32,18 @@ class UiNode(
     val selected: Boolean = false,
     val password: Boolean = false,
     val visible: Boolean = true,
+    /** Android 11+ state text ("On", "Off", "Expanded"…), e.g. on quick-settings tiles. */
+    val stateDesc: String? = null,
+    /** Web/Compose role hint ("link", "heading", "button"…). */
+    val roleDesc: String? = null,
+    /** Slider / progress bar range, when the node has one. */
+    val rangeMin: Float? = null,
+    val rangeMax: Float? = null,
+    val rangeCur: Float? = null,
+    val rangePercent: Boolean = false,
+    val canSetProgress: Boolean = false,
+    /** The text shown is the hint (empty field). */
+    val showingHint: Boolean = false,
     val children: List<UiNode> = emptyList(),
     /** Platform handle (AccessibilityNodeInfo) for performing actions; null in tests. */
     val ref: Any? = null,
@@ -40,6 +52,7 @@ class UiNode(
 /** One line of compact screen text. */
 data class Element(
     val role: String,
+    /** Full label (capped at parse time only to keep memory sane); shortened when printed. */
     val label: String,
     val value: String? = null,
     val hint: String? = null,
@@ -49,14 +62,17 @@ data class Element(
     val node: UiNode,
     /** Node whose text value should be read/written (field) or toggled. */
     val actionable: Boolean,
+    /** Inside a web page (WebView / browser content). */
+    val web: Boolean = false,
 ) {
     var id: Int = 0
     var key: String = ""
 
-    fun line(coords: Boolean = false): String = buildString {
+    fun line(coords: Boolean = false, full: Boolean = false): String = buildString {
         append('[').append(id).append("] ").append(role)
-        if (label.isNotEmpty()) append(" \"").append(label).append('"')
-        if (value != null) append(" =").append(value)
+        val max = if (full) Int.MAX_VALUE else if (role == "text" || role == "heading") 200 else 100
+        if (label.isNotEmpty()) append(" \"").append(cut(label, max)).append('"')
+        if (value != null) append(" =").append(cutValue(value, if (full) Int.MAX_VALUE else 100))
         if (hint != null && hint != label) append(" (hint: ").append(hint).append(')')
         for (f in flags) append(' ').append(f)
         if (coords || label.isEmpty()) append(" @").append(box.cx).append(',').append(box.cy)
@@ -64,4 +80,14 @@ data class Element(
 
     /** Line without id: used for "removed" entries in diffs. */
     fun ghost(): String = line().substringAfter("] ")
+
+    companion object {
+        fun cut(s: String, max: Int) = if (s.length <= max) s else s.take(max - 1).trimEnd() + "…"
+
+        /** Values of inputs are quoted: keep the closing quote when shortening. */
+        fun cutValue(v: String, max: Int): String =
+            if (v.length <= max + 2) v
+            else if (v.startsWith('"') && v.endsWith('"')) "\"" + cut(v.substring(1, v.length - 1), max) + "\""
+            else cut(v, max)
+    }
 }

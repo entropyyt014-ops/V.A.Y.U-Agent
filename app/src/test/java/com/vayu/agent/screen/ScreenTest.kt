@@ -134,4 +134,68 @@ class ScreenTest {
         val labels = ScreenParser.parse(root, screen).map { it.label }
         assertEquals(listOf("Great!", "Care report"), labels)
     }
+
+    private fun root(vararg kids: UiNode) = UiNode(cls = "android.widget.FrameLayout", bounds = screen, children = kids.toList())
+
+    @Test fun sliderAndProgressCarryPercent() {
+        val els = ScreenParser.parse(root(
+            UiNode(cls = "android.widget.SeekBar", desc = "Brightness", scrollable = true, rangeMin = 0f, rangeMax = 255f,
+                rangeCur = 102f, canSetProgress = true, bounds = Box(40, 300, 1040, 380)),
+            UiNode(cls = "android.widget.ProgressBar", rangeMin = 0f, rangeMax = 100f, rangeCur = 30f, bounds = Box(40, 500, 1040, 520)),
+            UiNode(cls = "android.widget.ProgressBar", bounds = Box(500, 900, 580, 980)),
+        ), screen)
+        val slider = els.single { it.role == "slider" }
+        assertEquals("Brightness", slider.label)
+        assertEquals("40%", slider.value)
+        assertTrue(slider.actionable)
+        assertEquals(listOf("30%", null), els.filter { it.role == "progress" }.map { it.value })
+        assertEquals("loading", els.last().label)
+    }
+
+    @Test fun stateDescriptionBecomesValue() {
+        val els = ScreenParser.parse(root(
+            UiNode(cls = "android.widget.LinearLayout", desc = "Location", stateDesc = "Off", clickable = true, bounds = Box(0, 300, 300, 500)),
+        ), screen)
+        assertEquals("[0] item \"Location\" =off", els.single().line())
+    }
+
+    @Test fun longLabelsAreCutWhenPrintedButKeptWhole() {
+        val long = "word ".repeat(80).trim()
+        val e = ScreenParser.parse(root(UiNode(cls = "android.widget.TextView", text = long, bounds = Box(0, 300, 1080, 900))), screen).single()
+        assertEquals(long, e.label)
+        assertTrue(e.line().length < 220)
+        assertTrue(e.line().endsWith("…\""))
+        assertTrue(e.line(full = true).contains(long))
+    }
+
+    @Test fun webParagraphLinesAreJoined() {
+        val web = UiNode(cls = "android.webkit.WebView", bounds = screen, children = listOf(
+            UiNode(cls = "android.view.View", text = "First line of a paragraph", bounds = Box(40, 300, 1000, 350)),
+            UiNode(cls = "android.view.View", text = "second line of it.", bounds = Box(40, 352, 700, 402)),
+            UiNode(cls = "android.view.View", text = "Next section", bounds = Box(40, 600, 700, 650)),
+        ))
+        val labels = ScreenParser.parse(root(web), screen).filter { it.role == "text" }.map { it.label }
+        assertEquals(listOf("First line of a paragraph second line of it.", "Next section"), labels)
+    }
+
+    @Test fun nativeLinesAreNotJoinedAsParagraphs() {
+        val labels = ScreenParser.parse(root(
+            UiNode(cls = "android.widget.TextView", text = "Alice", bounds = Box(40, 300, 1000, 350)),
+            UiNode(cls = "android.widget.TextView", text = "See you at 5", bounds = Box(40, 352, 700, 402)),
+        ), screen).map { it.label }
+        assertEquals(listOf("Alice", "See you at 5"), labels)
+    }
+
+    @Test fun fieldShowingHintIsEmpty() {
+        val f = ScreenParser.parse(root(
+            UiNode(cls = "android.widget.EditText", text = "Message", showingHint = true, editable = true, bounds = Box(0, 2000, 900, 2100)),
+        ), screen).single()
+        assertEquals("Message", f.label)
+        assertEquals("\"\"", f.value)
+    }
+
+    @Test fun headerShowsLockAndScreenOff() {
+        assertTrue(Snapshot(info.copy(locked = true), emptyList()).header().endsWith(" · locked"))
+        assertTrue(Snapshot(info.copy(locked = true, awake = false), emptyList()).header().endsWith(" · screen off"))
+    }
 }

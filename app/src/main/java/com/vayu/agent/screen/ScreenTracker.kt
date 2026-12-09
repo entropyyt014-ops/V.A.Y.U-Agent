@@ -5,6 +5,8 @@ data class ScreenInfo(
     val app: String,
     val title: String?,
     val keyboard: Boolean,
+    val locked: Boolean = false,
+    val awake: Boolean = true,
 )
 
 class Snapshot(val info: ScreenInfo, val elements: List<Element>) {
@@ -16,12 +18,14 @@ class Snapshot(val info: ScreenInfo, val elements: List<Element>) {
         if (info.app != info.pkg) append(" (").append(info.pkg).append(')')
         info.title?.takeIf { it.isNotBlank() && it != info.app }?.let { append(" · ").append(it) }
         if (info.keyboard) append(" · keyboard open")
+        if (!info.awake) append(" · screen off")
+        else if (info.locked) append(" · locked")
     }
 
-    fun format(coords: Boolean = false): String = buildString {
+    fun format(coords: Boolean = false, full: Boolean = false): String = buildString {
         append(header()).append('\n')
         if (elements.isEmpty()) append("(no readable elements: try get_screen ocr=true or screenshot)\n")
-        elements.forEach { append(it.line(coords)).append('\n') }
+        elements.forEach { append(it.line(coords, full)).append('\n') }
     }.trimEnd()
 }
 

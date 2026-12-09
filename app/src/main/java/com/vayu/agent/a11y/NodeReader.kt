@@ -27,6 +27,9 @@ object NodeReader {
             }
         }
         val actions = n.actionList
+        val range = n.rangeInfo
+        val roleDesc = try { n.extras?.getCharSequence("AccessibilityNodeInfo.roleDescription")?.toString() } catch (_: Exception) { null }
+        val state = if (android.os.Build.VERSION.SDK_INT >= 30) n.stateDescription?.toString() else null
         return UiNode(
             cls = n.className?.toString() ?: "",
             text = n.text?.toString(),
@@ -47,6 +50,14 @@ object NodeReader {
             selected = n.isSelected,
             password = n.isPassword,
             visible = n.isVisibleToUser,
+            stateDesc = state,
+            roleDesc = roleDesc,
+            rangeMin = range?.min,
+            rangeMax = range?.max,
+            rangeCur = range?.current,
+            rangePercent = range?.type == AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_PERCENT,
+            canSetProgress = actions.any { it.id == android.R.id.accessibilityActionSetProgress },
+            showingHint = n.isShowingHintText,
             children = kids,
             ref = n,
         )
