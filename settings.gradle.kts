@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "VayuAgent"
+rootProject.name = "vayu"
 include(":app")

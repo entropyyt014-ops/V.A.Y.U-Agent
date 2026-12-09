@@ -1,23 +1,9 @@
-<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Vayu" parent="Theme.MaterialComponents.DayNight.NoActionBar">
-        <item name="android:windowBackground">@color/bg_dark</item>
-        <item name="colorPrimary">@color/orange_primary</item>
-        <item name="colorOnPrimary">@color/bg_dark</item>
-        <item name="colorAccent">@color/orange_primary</item>
-        <item name="android:textColor">@color/text_primary</item>
-        <item name="android:statusBarColor">@android:color/transparent</item>
-        <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowTranslucentStatus">true</item>
-        <item name="android:windowTranslucentNavigation">true</item>
-        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
-        <item name="android:colorEdgeEffect">@color/cyan_subtle</item>
-        <item name="android:windowAnimationStyle">@style/WindowAnimationTransition</item>
+    <style name="Theme.Vayu" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:statusBarColor">@color/bg</item>
+        <item name="android:navigationBarColor">@color/bg</item>
     </style>
-
-    <!-- Keep legacy name for AndroidManifest backward compat -->
-    <style name="WindowAnimationTransition">
-        <item name="android:windowEnterAnimation">@android:anim/fade_in</item>
-        <item name="android:windowExitAnimation">@android:anim/fade_out</item>
-    </style>
+    <color name="bg">#0E0C14</color>
+    <color name="accent">#8B5CF6</color>
 </resources>

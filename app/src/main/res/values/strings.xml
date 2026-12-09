@@ -1,5 +1,3 @@
-<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">V.A.Y.U Agent</string>
-    <string name="accessibility_desc">V.A.Y.U AI Agent — Vision-Assisted Yonder Unit. Needed to observe and control the screen autonomously.</string>
+    <string name="a11y_description">Lets your AI agent read the screen and tap, type and scroll on this phone. Every action is shown with an on-screen pointer. Stop it any time with the STOP button, the notification, or Volume Down three times.</string>
 </resources>

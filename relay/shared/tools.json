@@ -1,0 +1,177 @@
+[
+  {
+    "name": "get_screen",
+    "description": "Read the phone screen as compact text: one line per visible element with an [id]. Use ids with tap/type_text/swipe. Actions already return what changed, so call this only when you need the full screen again.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "ocr": {"type": "boolean", "description": "Also read text inside images (slower)."},
+        "coords": {"type": "boolean", "description": "Include x,y centers."}
+      }
+    }
+  },
+  {
+    "name": "screenshot",
+    "description": "JPEG of the screen. Expensive: use only when get_screen text is not enough (images, games, canvas).",
+    "inputSchema": {"type": "object", "properties": {}}
+  },
+  {
+    "name": "find",
+    "description": "Search the current screen for elements matching words (label, hint, id name). Returns matching lines with ids. Cheaper than get_screen on busy screens.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "query": {"type": "string"},
+        "role": {"type": "string", "description": "Optional: button, input, switch, checkbox, item, icon, text, list."}
+      },
+      "required": ["query"]
+    }
+  },
+  {
+    "name": "tap",
+    "description": "Tap an element by id, or a point by x,y. hold_ms > 0 = long press. Returns what changed.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "integer"},
+        "x": {"type": "integer"},
+        "y": {"type": "integer"},
+        "hold_ms": {"type": "integer"}
+      }
+    }
+  },
+  {
+    "name": "tap_text",
+    "description": "Tap the element whose text matches. Prefers buttons/items over plain text.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "text": {"type": "string"},
+        "exact": {"type": "boolean"},
+        "index": {"type": "integer", "description": "0-based, when several match."}
+      },
+      "required": ["text"]
+    }
+  },
+  {
+    "name": "type_text",
+    "description": "Type into a field (by id, else the focused field). Replaces existing text unless append=true. submit=true presses the keyboard's Enter/Search/Send.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "text": {"type": "string"},
+        "id": {"type": "integer"},
+        "append": {"type": "boolean"},
+        "submit": {"type": "boolean"}
+      },
+      "required": ["text"]
+    }
+  },
+  {
+    "name": "swipe",
+    "description": "Scroll content. direction = where you want to see more: down shows content below, up shows content above, left/right for pages. Optional id = scroll inside that list. amount 0.1-1 (default 0.6). Or raw x1,y1,x2,y2.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "direction": {"type": "string", "enum": ["up", "down", "left", "right"]},
+        "id": {"type": "integer"},
+        "amount": {"type": "number"},
+        "x1": {"type": "integer"}, "y1": {"type": "integer"},
+        "x2": {"type": "integer"}, "y2": {"type": "integer"},
+        "duration_ms": {"type": "integer"}
+      }
+    }
+  },
+  {
+    "name": "press_key",
+    "description": "System key: back, home, recents, enter, notifications, quick_settings, lock.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {"key": {"type": "string", "enum": ["back", "home", "recents", "enter", "notifications", "quick_settings", "lock"]}},
+      "required": ["key"]
+    }
+  },
+  {
+    "name": "open_app",
+    "description": "Launch an app by name (fuzzy) or package. Returns the first screen.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {"name": {"type": "string"}},
+      "required": ["name"]
+    }
+  },
+  {
+    "name": "open_link",
+    "description": "Open a URL or deep link (https://, tel:, mailto:, whatsapp://, intent:// ...). Optional package forces the app.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {"url": {"type": "string"}, "package": {"type": "string"}},
+      "required": ["url"]
+    }
+  },
+  {
+    "name": "list_apps",
+    "description": "Installed launchable apps as 'Label = package'. Optional filter.",
+    "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}}}
+  },
+  {
+    "name": "scroll_until",
+    "description": "Scroll until an element with this text is visible (max 10 swipes). Returns its line with id.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "text": {"type": "string"},
+        "direction": {"type": "string", "enum": ["up", "down", "left", "right"]},
+        "id": {"type": "integer", "description": "Scroll inside this list."}
+      },
+      "required": ["text"]
+    }
+  },
+  {
+    "name": "wait_for",
+    "description": "Wait until text appears (or disappears with gone=true). Default timeout 10000 ms.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "text": {"type": "string"},
+        "gone": {"type": "boolean"},
+        "timeout_ms": {"type": "integer"}
+      },
+      "required": ["text"]
+    }
+  },
+  {
+    "name": "run_steps",
+    "description": "Run several actions in one call. steps = [{tool, args, expect?}]; expect = text that must be on screen after that step. Stops at the first failure and reports it. Use this whenever you already know the next steps.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "tool": {"type": "string"},
+              "args": {"type": "object"},
+              "expect": {"type": "string"}
+            },
+            "required": ["tool"]
+          }
+        }
+      },
+      "required": ["steps"]
+    }
+  },
+  {
+    "name": "ask_user",
+    "description": "Hand control to the human (OTP, CAPTCHA, login, payment, anything risky or unclear). Shows your message on the phone and waits until they tap Done. Returns the screen after.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "message": {"type": "string"},
+        "timeout_s": {"type": "integer", "description": "Default 300."}
+      },
+      "required": ["message"]
+    }
+  }
+]

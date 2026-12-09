@@ -1,0 +1,120 @@
+package com.vayu.agent.screen
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ScreenTest {
+    private val screen = Box(0, 0, 1080, 2340)
+    private val info = ScreenInfo("com.android.settings", "Settings", "Display", false)
+
+    private fun row(y: Int, title: String, summary: String?, switchOn: Boolean? = null) = UiNode(
+        cls = "android.widget.LinearLayout",
+        bounds = Box(0, y, 1080, y + 150),
+        clickable = true,
+        children = listOfNotNull(
+            UiNode(cls = "android.widget.TextView", text = title, bounds = Box(40, y + 20, 700, y + 70)),
+            summary?.let { UiNode(cls = "android.widget.TextView", text = it, bounds = Box(40, y + 80, 700, y + 130)) },
+            switchOn?.let {
+                UiNode(cls = "android.widget.Switch", checkable = true, checked = it, bounds = Box(900, y + 40, 1040, y + 110))
+            },
+        ),
+    )
+
+    private fun settingsTree(dark: Boolean, extra: Boolean = false) = UiNode(
+        cls = "android.widget.FrameLayout",
+        bounds = screen,
+        children = listOfNotNull(
+            UiNode(cls = "android.widget.ImageButton", desc = "Navigate up", clickable = true, bounds = Box(0, 80, 140, 220)),
+            UiNode(cls = "android.widget.TextView", text = "Display", bounds = Box(160, 100, 600, 200)),
+            UiNode(
+                cls = "androidx.recyclerview.widget.RecyclerView",
+                resId = "com.android.settings:id/recycler_view",
+                scrollable = true, canScrollFwd = true,
+                bounds = Box(0, 240, 1080, 2340),
+                children = listOfNotNull(
+                    row(300, "Dark mode", "Will never turn on automatically", dark),
+                    row(460, "Brightness", "Adaptive"),
+                    if (extra) row(620, "Screen timeout", "30 seconds") else null,
+                ),
+            ),
+            UiNode(cls = "android.widget.EditText", hint = "Search settings", text = "Search settings", editable = true, bounds = Box(0, 2200, 1080, 2300)),
+        ),
+    )
+
+    private fun parse(dark: Boolean, extra: Boolean = false) = ScreenParser.parse(settingsTree(dark, extra), screen)
+
+    @Test fun rowWithSwitchBecomesOneSwitchLine() {
+        val els = parse(dark = false)
+        val sw = els.single { it.role == "switch" }
+        assertEquals("Dark mode · Will never turn on automatically", sw.label)
+        assertEquals("off", sw.value)
+        // The row's text children are not emitted separately.
+        assertFalse(els.any { it.role == "text" && it.label == "Dark mode" })
+    }
+
+    @Test fun plainTextAndIconsAndLists() {
+        val els = parse(dark = false)
+        assertTrue(els.any { it.role == "icon" && it.label == "Navigate up" })
+        assertTrue(els.any { it.role == "text" && it.label == "Display" })
+        val list = els.single { it.role == "list" }
+        assertEquals("recycler_view", list.label)
+        assertEquals(listOf("more↓"), list.flags)
+        assertTrue(els.any { it.role == "item" && it.label == "Brightness · Adaptive" })
+    }
+
+    @Test fun hintReportedAsTextIsEmptyField() {
+        val f = parse(dark = false).single { it.role == "input" }
+        assertEquals("Search settings", f.label)
+        assertEquals("\"\"", f.value)
+    }
+
+    @Test fun compactFormat() {
+        val snap = ScreenTracker().update(info, parse(false))
+        val text = snap.format()
+        assertTrue(text, text.startsWith("app: Settings (com.android.settings) · Display"))
+        assertTrue(text, text.contains("] switch \"Dark mode · Will never turn on automatically\" =off"))
+        // Roughly: header + 6 lines. Keep it small.
+        assertTrue("too long: ${text.length}", text.length < 450)
+    }
+
+    @Test fun idsAreStableAndDiffShowsOnlyTheToggle() {
+        val t = ScreenTracker()
+        val a = t.update(info, parse(false))
+        val switchId = a.elements.single { it.role == "switch" }.id
+        val b = t.update(info, parse(true))
+        assertEquals(switchId, b.elements.single { it.role == "switch" }.id)
+        val d = ScreenTracker.diff(a, b)
+        assertEquals("changed:\n~ [$switchId] switch \"Dark mode · Will never turn on automatically\" =on", d)
+    }
+
+    @Test fun diffAddedRowGetsNewIdAndNoChangeIsReported() {
+        val t = ScreenTracker()
+        val a = t.update(info, parse(false))
+        val b = t.update(info, parse(false, extra = true))
+        val d = ScreenTracker.diff(a, b)
+        assertTrue(d, d.startsWith("changed:\n+ ["))
+        assertTrue(d, d.contains("item \"Screen timeout · 30 seconds\""))
+        val maxOld = a.elements.maxOf { it.id }
+        assertTrue(b.elements.single { it.label.startsWith("Screen timeout") }.id > maxOld)
+        val c = t.update(info, parse(false, extra = true))
+        assertEquals("no visible change", ScreenTracker.diff(b, c))
+    }
+
+    @Test fun otherAppGivesFullScreen() {
+        val t = ScreenTracker()
+        val a = t.update(info, parse(false))
+        val b = t.update(info.copy(pkg = "com.whatsapp", app = "WhatsApp", title = null), parse(false))
+        assertTrue(ScreenTracker.diff(a, b).startsWith("screen:\napp: WhatsApp"))
+        assertEquals(1, b.elements.minOf { it.id })
+    }
+
+    @Test fun offscreenNodesAreSkipped() {
+        val root = UiNode(
+            cls = "android.widget.FrameLayout", bounds = screen,
+            children = listOf(UiNode(cls = "android.widget.Button", text = "Hidden", clickable = true, bounds = Box(0, 3000, 200, 3100))),
+        )
+        assertTrue(ScreenParser.parse(root, screen).isEmpty())
+    }
+}

@@ -1,12 +1,11 @@
-*.apk
-*.aab
-local.properties
 .gradle/
 build/
+local.properties
 .idea/
 *.iml
 .cxx/
+*.apk
+*.aab
 node_modules/
-package-lock.json
 .env
-dist/
+.kotlin/

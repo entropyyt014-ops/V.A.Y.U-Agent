@@ -1,0 +1,53 @@
+package com.vayu.agent.core
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.util.Base64
+import com.vayu.agent.BuildConfig
+import java.security.SecureRandom
+
+object Prefs {
+    private lateinit var sp: SharedPreferences
+
+    fun init(ctx: Context) {
+        sp = ctx.getSharedPreferences("vayu", Context.MODE_PRIVATE)
+        if (sp.getString(KEY_DEVICE, null).isNullOrEmpty()) sp.edit().putString(KEY_DEVICE, newKey()).apply()
+    }
+
+    var relayUrl: String
+        get() = (sp.getString(KEY_RELAY, null) ?: BuildConfig.DEFAULT_RELAY_URL).trim().trimEnd('/')
+        set(v) = sp.edit().putString(KEY_RELAY, v.trim().trimEnd('/')).apply()
+
+    val deviceKey: String get() = sp.getString(KEY_DEVICE, "")!!
+
+    fun regenerateKey() = sp.edit().putString(KEY_DEVICE, newKey()).apply()
+
+    /** MCP link to paste into Claude / ChatGPT / Claude Code. */
+    val mcpUrl: String get() = if (relayUrl.isEmpty()) "" else "$relayUrl/mcp/$deviceKey"
+
+    /** Show mode = full, slightly slowed animation for recordings. Fast = cursor + ripple only. */
+    var showMode: Boolean
+        get() = sp.getBoolean("show_mode", true)
+        set(v) = sp.edit().putBoolean("show_mode", v).apply()
+
+    var pointerEnabled: Boolean
+        get() = sp.getBoolean("pointer", true)
+        set(v) = sp.edit().putBoolean("pointer", v).apply()
+
+    /** False after the kill switch; survives restarts until the user re-arms in the app. */
+    var armed: Boolean
+        get() = sp.getBoolean("armed", true)
+        set(v) = sp.edit().putBoolean("armed", v).commit().let { }
+
+    var volumeKill: Boolean
+        get() = sp.getBoolean("volume_kill", true)
+        set(v) = sp.edit().putBoolean("volume_kill", v).apply()
+
+    private fun newKey(): String {
+        val b = ByteArray(18).also { SecureRandom().nextBytes(it) }
+        return Base64.encodeToString(b, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+    }
+
+    private const val KEY_RELAY = "relay_url"
+    private const val KEY_DEVICE = "device_key"
+}
