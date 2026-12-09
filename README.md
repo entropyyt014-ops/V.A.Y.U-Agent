@@ -30,14 +30,28 @@ The link contains the phone's secret key. Anyone with it can use the phone; **Ne
 |---|---|---|
 | **✋ Take over** | status pill, app, notification | AI actions pause until you tap **Resume** |
 | **■ STOP** | status pill, app, notification | Cancels the current action; AI actions are refused until **Resume** |
-| **⏻ Kill** | app, notification, **Volume Down ×3** | Disconnects from the relay and refuses everything until you re-arm in the app |
+| **⏻ Kill** | **hold STOP** on the pill, **Quick Settings tile "Kill VAYU"** (tap again to re-arm), app, notification, Volume Down ×3 | Disconnects from the relay and refuses everything until you re-arm in the app |
 | **ask_user** | AI-initiated | The AI hands over for OTPs, CAPTCHAs, payments; you tap **Done** or **Can't** |
 
 ## Tools (15)
 
-| See | Act | Macros | Human |
-|---|---|---|---|
-| `get_screen` `screenshot` `find` | `tap` `tap_text` `type_text` `swipe` `press_key` | `open_app` `open_link` `list_apps` `scroll_until` `wait_for` `run_steps` | `ask_user` |
+| See | Act | Macros | Human | Files |
+|---|---|---|---|---|
+| `get_screen` (`image=true` = screenshot) `find` | `tap` `tap_text` `type_text` `swipe` `press_key` | `open_app` `open_link` `list_apps` `scroll_until` `wait_for` `run_steps` | `ask_user` | `file` |
+
+### Files between the AI and the phone
+
+Bytes go through the relay, never through the AI's context, so a 100 MB video costs ~40 tokens.
+
+- **AI → phone:** `curl -sT clip.mp4 "<relay>/files/<key>?name=clip.mp4"` → url → `file action=send url=…`.
+  Small files can go inline: `file action=send name=x.jpg data=<base64>`.
+  Videos land in `Movies/VAYU`, photos in `Pictures/VAYU` (indexed at once: newest item in Gallery and in
+  Instagram/WhatsApp pickers), everything else in `Download/VAYU`.
+- **Phone → AI:** `file action=get latest=photo|video|screenshot|download` or `path=…` → a download url (1 h);
+  `view=true` also shows an image.
+- `file action=list` prints the newest files and the exact upload command for this phone.
+- Needs **Setup › Let VAYU move files** (All files access) in the app. Relay keeps files 1 h, max 500 MB each,
+  only while the phone is connected.
 
 ### Why it is cheap on tokens
 

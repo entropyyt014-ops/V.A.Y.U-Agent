@@ -72,6 +72,8 @@ class Overlay(private val svc: AccessibilityService) {
         attached = true
         pill.visibility = View.GONE
         pill.stop.setOnClickListener { Agent.stop() }
+        // Hold STOP = kill switch (no hardware buttons needed).
+        pill.stop.setOnLongClickListener { Agent.kill(svc); true }
         pill.takeOver.setOnClickListener {
             if (Agent.control.value == Control.PAUSED || Agent.control.value == Control.STOPPED) Agent.resume() else Agent.takeOver()
         }

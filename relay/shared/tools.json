@@ -1,19 +1,24 @@
 [
   {
     "name": "get_screen",
-    "description": "Read the phone screen as compact text: one line per visible element with an [id]. Use ids with tap/type_text/swipe. Actions already return what changed, so call this only when you need the full screen again.",
+    "description": "Read the phone screen as compact text: one line per visible element with an [id]. Use ids with tap/type_text/swipe. Actions already return what changed, so call this only when you need the full screen again. image=true returns a JPEG instead (expensive: only for pictures, games, canvas).",
     "inputSchema": {
       "type": "object",
       "properties": {
-        "ocr": {"type": "boolean", "description": "Also read text inside images (slower)."},
-        "coords": {"type": "boolean", "description": "Include x,y centers."}
+        "ocr": {
+          "type": "boolean",
+          "description": "Also read text inside images (slower)."
+        },
+        "coords": {
+          "type": "boolean",
+          "description": "Include x,y centers."
+        },
+        "image": {
+          "type": "boolean",
+          "description": "Return a screenshot instead of text."
+        }
       }
     }
-  },
-  {
-    "name": "screenshot",
-    "description": "JPEG of the screen. Expensive: use only when get_screen text is not enough (images, games, canvas).",
-    "inputSchema": {"type": "object", "properties": {}}
   },
   {
     "name": "find",
@@ -21,10 +26,17 @@
     "inputSchema": {
       "type": "object",
       "properties": {
-        "query": {"type": "string"},
-        "role": {"type": "string", "description": "Optional: button, input, switch, checkbox, item, icon, text, list."}
+        "query": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string",
+          "description": "Optional: button, input, switch, checkbox, item, icon, text, list."
+        }
       },
-      "required": ["query"]
+      "required": [
+        "query"
+      ]
     }
   },
   {
@@ -33,10 +45,18 @@
     "inputSchema": {
       "type": "object",
       "properties": {
-        "id": {"type": "integer"},
-        "x": {"type": "integer"},
-        "y": {"type": "integer"},
-        "hold_ms": {"type": "integer"}
+        "id": {
+          "type": "integer"
+        },
+        "x": {
+          "type": "integer"
+        },
+        "y": {
+          "type": "integer"
+        },
+        "hold_ms": {
+          "type": "integer"
+        }
       }
     }
   },
@@ -46,11 +66,20 @@
     "inputSchema": {
       "type": "object",
       "properties": {
-        "text": {"type": "string"},
-        "exact": {"type": "boolean"},
-        "index": {"type": "integer", "description": "0-based, when several match."}
+        "text": {
+          "type": "string"
+        },
+        "exact": {
+          "type": "boolean"
+        },
+        "index": {
+          "type": "integer",
+          "description": "0-based, when several match."
+        }
       },
-      "required": ["text"]
+      "required": [
+        "text"
+      ]
     }
   },
   {
@@ -59,12 +88,22 @@
     "inputSchema": {
       "type": "object",
       "properties": {
-        "text": {"type": "string"},
-        "id": {"type": "integer"},
-        "append": {"type": "boolean"},
-        "submit": {"type": "boolean"}
+        "text": {
+          "type": "string"
+        },
+        "id": {
+          "type": "integer"
+        },
+        "append": {
+          "type": "boolean"
+        },
+        "submit": {
+          "type": "boolean"
+        }
       },
-      "required": ["text"]
+      "required": [
+        "text"
+      ]
     }
   },
   {
@@ -73,12 +112,36 @@
     "inputSchema": {
       "type": "object",
       "properties": {
-        "direction": {"type": "string", "enum": ["up", "down", "left", "right"]},
-        "id": {"type": "integer"},
-        "amount": {"type": "number"},
-        "x1": {"type": "integer"}, "y1": {"type": "integer"},
-        "x2": {"type": "integer"}, "y2": {"type": "integer"},
-        "duration_ms": {"type": "integer"}
+        "direction": {
+          "type": "string",
+          "enum": [
+            "up",
+            "down",
+            "left",
+            "right"
+          ]
+        },
+        "id": {
+          "type": "integer"
+        },
+        "amount": {
+          "type": "number"
+        },
+        "x1": {
+          "type": "integer"
+        },
+        "y1": {
+          "type": "integer"
+        },
+        "x2": {
+          "type": "integer"
+        },
+        "y2": {
+          "type": "integer"
+        },
+        "duration_ms": {
+          "type": "integer"
+        }
       }
     }
   },
@@ -87,8 +150,23 @@
     "description": "System key: back, home, recents, enter, notifications, quick_settings, lock.",
     "inputSchema": {
       "type": "object",
-      "properties": {"key": {"type": "string", "enum": ["back", "home", "recents", "enter", "notifications", "quick_settings", "lock"]}},
-      "required": ["key"]
+      "properties": {
+        "key": {
+          "type": "string",
+          "enum": [
+            "back",
+            "home",
+            "recents",
+            "enter",
+            "notifications",
+            "quick_settings",
+            "lock"
+          ]
+        }
+      },
+      "required": [
+        "key"
+      ]
     }
   },
   {
@@ -96,8 +174,14 @@
     "description": "Launch an app by name (fuzzy) or package. Returns the first screen.",
     "inputSchema": {
       "type": "object",
-      "properties": {"name": {"type": "string"}},
-      "required": ["name"]
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ]
     }
   },
   {
@@ -105,14 +189,30 @@
     "description": "Open a URL or deep link (https://, tel:, mailto:, whatsapp://, intent:// ...). Optional package forces the app.",
     "inputSchema": {
       "type": "object",
-      "properties": {"url": {"type": "string"}, "package": {"type": "string"}},
-      "required": ["url"]
+      "properties": {
+        "url": {
+          "type": "string"
+        },
+        "package": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "url"
+      ]
     }
   },
   {
     "name": "list_apps",
     "description": "Installed launchable apps as 'Label = package'. Optional filter.",
-    "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}}}
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string"
+        }
+      }
+    }
   },
   {
     "name": "scroll_until",
@@ -120,11 +220,26 @@
     "inputSchema": {
       "type": "object",
       "properties": {
-        "text": {"type": "string"},
-        "direction": {"type": "string", "enum": ["up", "down", "left", "right"]},
-        "id": {"type": "integer", "description": "Scroll inside this list."}
+        "text": {
+          "type": "string"
+        },
+        "direction": {
+          "type": "string",
+          "enum": [
+            "up",
+            "down",
+            "left",
+            "right"
+          ]
+        },
+        "id": {
+          "type": "integer",
+          "description": "Scroll inside this list."
+        }
       },
-      "required": ["text"]
+      "required": [
+        "text"
+      ]
     }
   },
   {
@@ -133,11 +248,19 @@
     "inputSchema": {
       "type": "object",
       "properties": {
-        "text": {"type": "string"},
-        "gone": {"type": "boolean"},
-        "timeout_ms": {"type": "integer"}
+        "text": {
+          "type": "string"
+        },
+        "gone": {
+          "type": "boolean"
+        },
+        "timeout_ms": {
+          "type": "integer"
+        }
       },
-      "required": ["text"]
+      "required": [
+        "text"
+      ]
     }
   },
   {
@@ -151,15 +274,25 @@
           "items": {
             "type": "object",
             "properties": {
-              "tool": {"type": "string"},
-              "args": {"type": "object"},
-              "expect": {"type": "string"}
+              "tool": {
+                "type": "string"
+              },
+              "args": {
+                "type": "object"
+              },
+              "expect": {
+                "type": "string"
+              }
             },
-            "required": ["tool"]
+            "required": [
+              "tool"
+            ]
           }
         }
       },
-      "required": ["steps"]
+      "required": [
+        "steps"
+      ]
     }
   },
   {
@@ -168,10 +301,66 @@
     "inputSchema": {
       "type": "object",
       "properties": {
-        "message": {"type": "string"},
-        "timeout_s": {"type": "integer", "description": "Default 300."}
+        "message": {
+          "type": "string"
+        },
+        "timeout_s": {
+          "type": "integer",
+          "description": "Default 300."
+        }
       },
-      "required": ["message"]
+      "required": [
+        "message"
+      ]
+    }
+  },
+  {
+    "name": "file",
+    "description": "Move files between you and the phone. send: put a file on the phone from url (or data=base64, small files); photos/videos land in Pictures/VAYU or Movies/VAYU so Gallery and app pickers (Instagram, WhatsApp) show them first. To send a local file from a shell, upload it first with the curl line that action=list prints, then send its url. get: copy a phone file to you (path, or latest=photo|video|screenshot|download); returns a download url valid 1 h; view=true also shows an image. list: newest files on the phone (dir optional) plus the upload command.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "send",
+            "get",
+            "list"
+          ]
+        },
+        "url": {
+          "type": "string"
+        },
+        "data": {
+          "type": "string",
+          "description": "base64 file content (send, up to ~15 MB)."
+        },
+        "name": {
+          "type": "string",
+          "description": "File name with extension (send)."
+        },
+        "path": {
+          "type": "string"
+        },
+        "latest": {
+          "type": "string",
+          "enum": [
+            "photo",
+            "video",
+            "screenshot",
+            "download"
+          ]
+        },
+        "view": {
+          "type": "boolean"
+        },
+        "dir": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "action"
+      ]
     }
   }
 ]

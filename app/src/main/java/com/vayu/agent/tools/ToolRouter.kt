@@ -52,8 +52,8 @@ object ToolRouter {
 
     /** Must match relay/shared/tools.json (checked by a unit test). */
     val NAMES = listOf(
-        "get_screen", "screenshot", "find", "tap", "tap_text", "type_text", "swipe", "press_key",
-        "open_app", "open_link", "list_apps", "scroll_until", "wait_for", "run_steps", "ask_user",
+        "get_screen", "find", "tap", "tap_text", "type_text", "swipe", "press_key",
+        "open_app", "open_link", "list_apps", "scroll_until", "wait_for", "run_steps", "ask_user", "file",
     )
 
     class Out(val text: String, val isError: Boolean = false, val image: Pair<String, String>? = null)
@@ -126,7 +126,9 @@ object ToolRouter {
         ocrTargets = emptyMap()
         // No window (mid-transition): report it, but keep ids and the diff base untouched.
         if (c.root == null) return Snapshot(c.info, emptyList())
-        return tracker.update(c.info, s.parse(c))
+        // VAYU's own notification echoes its status ("waiting for X"): never let the AI see/match it.
+        val els = s.parse(c).filterNot { it.label.startsWith("VAYU · ") || it.label == "VAYU" }
+        return tracker.update(c.info, els)
     }
 
     /** Time the current action was fired; settle waits for the UI to react after it. */
@@ -176,7 +178,7 @@ object ToolRouter {
 
     private suspend fun dispatch(name: String, a: JSONObject, top: Boolean): Out = when (name) {
         "get_screen" -> getScreen(a)
-        "screenshot" -> screenshot()
+        "screenshot" -> screenshot() // old name, still accepted inside run_steps
         "find" -> find(a)
         "tap" -> tap(a)
         "tap_text" -> tapText(a)
@@ -190,12 +192,24 @@ object ToolRouter {
         "wait_for" -> waitFor(a)
         "run_steps" -> if (top) runSteps(a) else throw ToolError("run_steps cannot be nested")
         "ask_user" -> askUser(a)
+        "file" -> file(a)
         else -> throw ToolError("Unknown tool $name")
     }
 
     // ---------------------------------------------------------------- see
 
+    private suspend fun file(a: JSONObject): Out {
+        val r = when (val act = a.optString("action")) {
+            "send" -> { Agent.touch("receiving a file"); Files.send(app, a) }
+            "get" -> Files.get(app, a)
+            "list" -> Files.list(app, a)
+            else -> throw ToolError("action must be send, get or list (got \"$act\")")
+        }
+        return Out(r.text, image = r.image)
+    }
+
     private suspend fun getScreen(a: JSONObject): Out {
+        if (a.optBoolean("image")) return screenshot()
         Agent.touch("reading the screen")
         svc().overlay.looking()
         val s = snap()

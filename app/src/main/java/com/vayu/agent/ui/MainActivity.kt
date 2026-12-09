@@ -141,8 +141,12 @@ private fun Home(tick: Int) {
     val log by Agent.log.collectAsStateWithLifecycle()
     var a11y by remember { mutableStateOf(a11yOn(ctx)) }
     var battery by remember { mutableStateOf(batteryOk(ctx)) }
+    var files by remember { mutableStateOf(com.vayu.agent.tools.Files.hasAccess(ctx)) }
     LaunchedEffect(tick) {
-        while (true) { a11y = a11yOn(ctx); battery = batteryOk(ctx); delay(1500) }
+        while (true) {
+            a11y = a11yOn(ctx); battery = batteryOk(ctx); files = com.vayu.agent.tools.Files.hasAccess(ctx)
+            delay(1500)
+        }
     }
 
     Column(
@@ -151,13 +155,13 @@ private fun Home(tick: Int) {
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Header(conn, control)
-        if (!a11y || !battery) SetupCard(a11y, battery)
+        if (!a11y || !battery || !files) SetupCard(a11y, battery, files)
         ControlCard(control, status)
         androidx.compose.runtime.key(tick) { ConnectCard(conn, detail) }
         PointerCard()
         ActivityCard(log)
         Text(
-            "Kill switch: press Volume Down 3× fast, or Kill in the notification.",
+            "Kill switch: hold STOP on the pill, the \"Kill VAYU\" Quick Settings tile, Kill in the notification, or Volume Down 3× fast.",
             color = Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 12.dp),
         )
     }
@@ -205,7 +209,7 @@ private fun Section(title: String, content: @Composable () -> Unit) {
 
 @SuppressLint("BatteryLife")
 @Composable
-private fun SetupCard(a11y: Boolean, battery: Boolean) {
+private fun SetupCard(a11y: Boolean, battery: Boolean, files: Boolean) {
     val ctx = LocalContext.current
     Section("Setup") {
         Step(
@@ -217,6 +221,22 @@ private fun SetupCard(a11y: Boolean, battery: Boolean) {
             hint = "Ignore battery optimisation so it stays online 24/7", action = "Allow",
         ) {
             ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + ctx.packageName)))
+        }
+        Step(
+            done = files, title = "Let VAYU move files",
+            hint = "Send videos/photos between your AI and this phone", action = "Allow",
+        ) {
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                try {
+                    ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + ctx.packageName)))
+                } catch (_: Exception) {
+                    ctx.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                }
+            } else {
+                (ctx as? android.app.Activity)?.requestPermissions(
+                    arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE, android.Manifest.permission.WRITE_EXTERNAL_STORAGE), 7,
+                )
+            }
         }
     }
 }

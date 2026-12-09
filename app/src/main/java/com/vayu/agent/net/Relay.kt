@@ -62,7 +62,7 @@ object Relay {
     fun stop() {
         running = false
         loop?.cancel(); keepAwake?.cancel()
-        ws?.close(1000, "stopped")
+        ws?.cancel() // immediate, also for a socket that is still connecting
         ws = null
         Agent.conn.value = Conn.OFF
         Agent.connDetail.value = "Disconnected"
@@ -85,6 +85,10 @@ object Relay {
             val req = Request.Builder().url(wsUrl).build()
             val socket = http.newWebSocket(req, object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
+                    // Stopped/killed while this socket was connecting: never come online.
+                    if (!running || (ws != null && ws !== webSocket) || Agent.control.value == Control.KILLED) {
+                        webSocket.cancel(); return
+                    }
                     attempt = 0
                     Agent.conn.value = Conn.ONLINE
                     Agent.connDetail.value = "Connected to ${Prefs.relayUrl.removePrefix("https://")}"

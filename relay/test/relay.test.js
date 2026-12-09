@@ -105,3 +105,34 @@ test('disconnect mid-call resolves with an error', async () => {
   assert.equal(r.json.result.isError, true);
   assert.match(r.json.result.content[0].text, /disconnected/i);
 });
+
+test('file upload is refused while the phone is offline', async () => {
+  const r = await fetch(`${base}/files/${KEY}?name=a.txt`, { method: 'PUT', body: 'hi' });
+  assert.equal(r.status, 403);
+});
+
+test('upload, download, and inline base64 send become phone-fetchable urls', async () => {
+  let seen;
+  const ws = await fakePhone((m) => { seen = m; return { content: [{ type: 'text', text: 'saved' }], isError: false }; });
+  await new Promise((r) => setTimeout(r, 50));
+  const up = await (await fetch(`${base}/files/${KEY}?name=../../evil clip.mp4`, { method: 'PUT', body: Buffer.from('VIDEO') })).json();
+  assert.equal(up.name, 'evil clip.mp4');
+  assert.equal(up.size, 5);
+  const dl = await fetch(up.url);
+  assert.equal(dl.status, 200);
+  assert.equal(dl.headers.get('content-type'), 'video/mp4');
+  assert.equal(await dl.text(), 'VIDEO');
+  assert.equal((await fetch(`${base}/files/${KEY}/nopeNOPE12/x.mp4`)).status, 404);
+  assert.equal((await fetch(`${base}/files/other_key_123456/${up.url.split('/')[5]}/x.mp4`)).status, 404);
+
+  const r = await rpc({ jsonrpc: '2.0', id: 9, method: 'tools/call',
+    params: { name: 'file', arguments: { action: 'send', name: 'note.txt', data: Buffer.from('hello').toString('base64') } } });
+  assert.equal(r.json.result.content[0].text, 'saved');
+  assert.equal(seen.arguments.data, undefined);
+  assert.match(seen.arguments.url, /^\/files\/testkey_1234567890\/[\w-]+\/note\.txt$/);
+  assert.equal(await (await fetch(base + seen.arguments.url)).text(), 'hello');
+
+  const init = await rpc({ jsonrpc: '2.0', id: 10, method: 'initialize', params: { protocolVersion: '2025-06-18' } });
+  assert.match(init.json.result.instructions, new RegExp(`curl -sT FILE "${base}/files/${KEY}\\?name=NAME"`));
+  ws.close();
+});

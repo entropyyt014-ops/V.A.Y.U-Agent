@@ -8,12 +8,18 @@
 const http = require('http');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
+const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 
 const TOOLS = JSON.parse(fs.readFileSync(path.join(__dirname, 'shared', 'tools.json'), 'utf8'));
 const VERSION = require('./package.json').version;
 const SUPPORTED_PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
-const MAX_BODY = 1024 * 1024;
+const MAX_BODY = 24 * 1024 * 1024; // room for small base64 files in file/send
+const FILES_DIR = process.env.FILES_DIR || path.join(os.tmpdir(), 'vayu-files');
+const FILE_TTL_MS = Number(process.env.FILE_TTL_MS || 60 * 60 * 1000);
+const MAX_FILE = Number(process.env.MAX_FILE_MB || 500) * 1024 * 1024;
+const MAX_STORE = Number(process.env.MAX_STORE_MB || 1500) * 1024 * 1024;
 const CALL_TIMEOUT_MS = Number(process.env.CALL_TIMEOUT_MS || 120000);
 
 const INSTRUCTIONS = [
@@ -59,6 +65,116 @@ function readBody(req) {
   });
 }
 
+// ---------------------------------------------------------------- file store
+// Files pass through the relay so big videos never go through the AI's context:
+//   AI/shell --PUT /files/<key>?name=x--> relay --url--> phone downloads it
+//   phone --PUT--> relay --url--> AI downloads it
+// Stored on local disk for FILE_TTL_MS, only for keys whose phone is connected.
+
+function keyDir(key) { return path.join(FILES_DIR, crypto.createHash('sha256').update(key).digest('hex').slice(0, 24)); }
+function safeName(n) {
+  const base = String(n || 'file').split(/[\\/]/).pop().replace(/[^\w.\- ()]+/g, '_').trim().slice(0, 120);
+  return base && base !== '.' && base !== '..' ? base : 'file';
+}
+function baseUrl(req) {
+  const proto = (req.headers['x-forwarded-proto'] || '').split(',')[0].trim() || 'http';
+  return `${proto}://${req.headers['x-forwarded-host'] || req.headers.host}`;
+}
+function storeSize() {
+  let total = 0;
+  for (const d of safeReaddir(FILES_DIR)) {
+    for (const f of safeReaddir(path.join(FILES_DIR, d))) {
+      try { total += fs.statSync(path.join(FILES_DIR, d, f)).size; } catch (_) { /* gone */ }
+    }
+  }
+  return total;
+}
+function safeReaddir(d) { try { return fs.readdirSync(d); } catch (_) { return []; } }
+function sweepFiles(now = Date.now()) {
+  for (const d of safeReaddir(FILES_DIR)) {
+    const dir = path.join(FILES_DIR, d);
+    for (const f of safeReaddir(dir)) {
+      const p = path.join(dir, f);
+      try { if (now - fs.statSync(p).mtimeMs > FILE_TTL_MS) fs.unlinkSync(p); } catch (_) { /* gone */ }
+    }
+  }
+}
+
+/** Saves a stream or buffer; resolves {id, name, size, path}. */
+function saveFile(key, name, source) {
+  return new Promise((resolve, reject) => {
+    const dir = keyDir(key);
+    fs.mkdirSync(dir, { recursive: true });
+    const id = crypto.randomBytes(9).toString('base64url');
+    const clean = safeName(name);
+    const file = path.join(dir, `${id}__${clean}`);
+    if (Buffer.isBuffer(source)) {
+      if (source.length > MAX_FILE) return reject(new Error('file too large'));
+      fs.writeFile(file, source, (e) => (e ? reject(e) : resolve({ id, name: clean, size: source.length, path: `/files/${key}/${id}/${encodeURIComponent(clean)}` })));
+      return;
+    }
+    let size = 0;
+    const out = fs.createWriteStream(file);
+    source.on('data', (c) => {
+      size += c.length;
+      if (size > MAX_FILE) { source.destroy(); out.destroy(); fs.unlink(file, () => {}); reject(new Error('file too large')); }
+    });
+    source.on('error', (e) => { out.destroy(); fs.unlink(file, () => {}); reject(e); });
+    out.on('error', reject);
+    out.on('finish', () => resolve({ id, name: clean, size, path: `/files/${key}/${id}/${encodeURIComponent(clean)}` }));
+    source.pipe(out);
+  });
+}
+
+const MIME = {
+  '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif', '.webp': 'image/webp',
+  '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.3gp': 'video/3gpp', '.mkv': 'video/x-matroska',
+  '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.opus': 'audio/ogg',
+  '.pdf': 'application/pdf', '.txt': 'text/plain; charset=utf-8', '.json': 'application/json', '.zip': 'application/zip',
+  '.apk': 'application/vnd.android.package-archive', '.csv': 'text/csv', '.html': 'text/html',
+};
+
+async function onFiles(req, res, url) {
+  // PUT|POST /files/<key>?name=x  -> upload ;  GET /files/<key>/<id>/<name> -> download
+  const parts = url.pathname.split('/').filter(Boolean); // ['files', key, id?, name?]
+  const key = parts[1];
+  if (!key || !/^[A-Za-z0-9_-]{8,128}$/.test(key)) return sendJson(res, 404, { error: 'not found' });
+  if ((req.method === 'PUT' || req.method === 'POST') && parts.length === 2) {
+    if (!phones.has(key)) return sendJson(res, 403, { error: 'phone offline: uploads are accepted only while this phone is connected' });
+    const len = Number(req.headers['content-length'] || 0);
+    if (len > MAX_FILE) return sendJson(res, 413, { error: `max ${MAX_FILE >> 20} MB` });
+    sweepFiles();
+    if (storeSize() + len > MAX_STORE) return sendJson(res, 507, { error: 'relay storage full, try again later' });
+    try {
+      const f = await saveFile(key, url.searchParams.get('name') || 'file', req);
+      log('file in', key.slice(0, 4) + '…', f.name, f.size);
+      return sendJson(res, 200, { url: baseUrl(req) + f.path, name: f.name, size: f.size, expires_in_s: FILE_TTL_MS / 1000 });
+    } catch (e) {
+      return sendJson(res, e.message === 'file too large' ? 413 : 500, { error: e.message });
+    }
+  }
+  if ((req.method === 'GET' || req.method === 'HEAD') && parts.length === 4) {
+    const id = parts[2];
+    if (!/^[A-Za-z0-9_-]{6,32}$/.test(id)) return sendJson(res, 404, { error: 'not found' });
+    const dir = keyDir(key);
+    const hit = safeReaddir(dir).find((f) => f.startsWith(id + '__'));
+    if (!hit) return sendJson(res, 404, { error: 'expired or not found' });
+    const file = path.join(dir, hit);
+    const st = fs.statSync(file);
+    if (Date.now() - st.mtimeMs > FILE_TTL_MS) { fs.unlink(file, () => {}); return sendJson(res, 404, { error: 'expired' }); }
+    const name = hit.slice(id.length + 2);
+    res.writeHead(200, {
+      'Content-Type': MIME[path.extname(name).toLowerCase()] || 'application/octet-stream',
+      'Content-Length': st.size,
+      'Content-Disposition': `attachment; filename="${name.replace(/"/g, '')}"`,
+      'Access-Control-Allow-Origin': '*',
+    });
+    if (req.method === 'HEAD') return res.end();
+    return fs.createReadStream(file).pipe(res);
+  }
+  return sendJson(res, 405, { error: 'use PUT /files/<key>?name=NAME to upload, GET the returned url to download' });
+}
+
 function callPhone(key, name, args) {
   const phone = phones.get(key);
   if (!phone) {
@@ -69,6 +185,7 @@ function callPhone(key, name, args) {
   let timeoutMs = CALL_TIMEOUT_MS;
   if (name === 'ask_user') timeoutMs = Math.max(timeoutMs, ((args && args.timeout_s) || 300) * 1000 + 15000);
   if (name === 'run_steps') timeoutMs = Math.max(timeoutMs, 300000);
+  if (name === 'file') timeoutMs = Math.max(timeoutMs, 900000); // big videos on mobile data
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
       phone.pending.delete(id);
@@ -85,7 +202,7 @@ function callPhone(key, name, args) {
   });
 }
 
-async function handleRpc(key, msg, sessionCreated) {
+async function handleRpc(key, msg, sessionCreated, base) {
   if (!msg || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') {
     return rpcError(msg && msg.id, -32600, 'Invalid Request');
   }
@@ -100,7 +217,7 @@ async function handleRpc(key, msg, sessionCreated) {
         protocolVersion,
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: 'vayu', title: 'VAYU phone agent', version: VERSION },
-        instructions: INSTRUCTIONS,
+        instructions: INSTRUCTIONS + ` Files: to send a local file to the phone, run curl -sT FILE "${base}/files/${key}?name=NAME" and pass the returned url to file action=send.`,
       });
     }
     case 'ping':
@@ -110,7 +227,17 @@ async function handleRpc(key, msg, sessionCreated) {
     case 'tools/call': {
       const name = p.name;
       if (!TOOLS.some((t) => t.name === name)) return rpcError(msg.id, -32602, `Unknown tool: ${name}`);
-      const result = await callPhone(key, name, p.arguments || {});
+      let args = p.arguments || {};
+      // Inline base64 file: park it on the relay so the phone downloads it like any url.
+      if (name === 'file' && args.action === 'send' && typeof args.data === 'string' && args.data) {
+        if (!phones.has(key)) return rpcResult(msg.id, textResult('Phone offline. Ask the user to open the VAYU app on the phone and check it shows Online.', true));
+        let f;
+        try { f = await saveFile(key, args.name || 'file', Buffer.from(args.data, 'base64')); } catch (e) {
+          return rpcResult(msg.id, textResult('Could not store the file on the relay: ' + e.message, true));
+        }
+        args = { ...args, data: undefined, url: f.path };
+      }
+      const result = await callPhone(key, name, args);
       return rpcResult(msg.id, result);
     }
     case 'resources/list': return rpcResult(msg.id, { resources: [] });
@@ -139,7 +266,7 @@ async function onHttp(req, res) {
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
       'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
+      'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type, Authorization, Mcp-Session-Id, Mcp-Protocol-Version',
     });
     return res.end();
@@ -152,6 +279,7 @@ async function onHttp(req, res) {
     const p = phones.get(key);
     return sendJson(res, 200, { online: !!p, device: p ? p.device : null, since: p ? p.since : null });
   }
+  if (url.pathname.startsWith('/files/')) return onFiles(req, res, url);
   if (!url.pathname.startsWith('/mcp')) return sendJson(res, 404, { error: 'not found' });
 
   const key = keyFromRequest(req, url);
@@ -175,11 +303,11 @@ async function onHttp(req, res) {
   const headers = () => (newSession ? { 'Mcp-Session-Id': newSession } : {});
 
   if (Array.isArray(body)) {
-    const out = (await Promise.all(body.map((m) => handleRpc(key, m, created)))).filter(Boolean);
+    const out = (await Promise.all(body.map((m) => handleRpc(key, m, created, baseUrl(req))))).filter(Boolean);
     if (!out.length) { res.writeHead(202, headers()); return res.end(); }
     return sendJson(res, 200, out, headers());
   }
-  const out = await handleRpc(key, body, created);
+  const out = await handleRpc(key, body, created, baseUrl(req));
   if (!out) { res.writeHead(202, headers()); return res.end(); }
   return sendJson(res, 200, out, headers());
 }
@@ -213,7 +341,8 @@ function createServer() {
       try { ws.ping(); } catch (_) { /* ignore */ }
     }
   }, 25000);
-  server.on('close', () => clearInterval(beat));
+  const sweep = setInterval(() => sweepFiles(), 10 * 60 * 1000);
+  server.on('close', () => { clearInterval(beat); clearInterval(sweep); });
   return server;
 }
 
@@ -257,4 +386,4 @@ if (require.main === module) {
   createServer().listen(port, () => log(`vayu-relay ${VERSION} on :${port}`));
 }
 
-module.exports = { createServer, phones, TOOLS };
+module.exports = { createServer, phones, TOOLS, FILES_DIR };
