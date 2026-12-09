@@ -14,7 +14,7 @@ Relay: Render service `vayu-relay` (srv-dcco2kflot8c73diipag), https://vayu-rela
 | 0 Audit + baseline | **in progress** | REUSE.md + BASELINE.md written; adb works; CI builds empty APK | — |
 | 1 Body core | **passed on emulator**, untested on A30 | Claude Code toggles a Settings option via element ids only | Dark theme on/off by id via relay (emulator, Android 11 image) |
 | 2 Pointer overlay | **passed on emulator**, untested on A30 | 10-step task fully visible; STOP halts mid-run | Cursor/ripple/pill visible in screenshots; STOP cancels a running wait_for |
-| 3 Token diet | built; partly measured (Display screen 113 tok vs 4,400 dump; toggle diff ~23 tok; schemas ~1.3k) | Beat phone-harness on 5 baseline tasks (RESULTS.md) | — |
+| 3 Token diet | built; measured on the emulator: buttons vs primitives (`docs/RESULTS.md`) | Beat phone-harness on 5 baseline tasks (RESULTS.md) | phone-harness baseline still not run (needs the tablet) |
 | 4 Record/replay | not started | Recorded task replays 3× with zero model calls | — |
 | 5 ADB power + logs | not started | `shell` works without tablet; every run logged + recorded | — |
 | 6 24/7 layer | not started | Scheduled task runs daily 7 days, no manual restarts | — |
@@ -32,8 +32,11 @@ Relay: Render service `vayu-relay` (srv-dcco2kflot8c73diipag), https://vayu-rela
 
 1. v2 replaces v1 in this repo (decided). v1 stays on `main`; the `v1-final` tag could not be pushed from the cloud session.
 2. Brain = any cloud AI via MCP through the Render relay (decided).
-3. Tools (15): get_screen, screenshot, find, tap, tap_text, type_text, swipe, press_key, open_app, open_link, list_apps, scroll_until, wait_for, run_steps, ask_user. OCR is `get_screen ocr=true`. Workflows/shell come later and must replace or merge tools to stay ≤15.
-4. Standing schema cost: 5,170 bytes of tool JSON (~1.3k tokens) per conversation.
+3. ~~Tools (15)~~ Superseded 2026-12-09 by Aryan's "many buttons" request: **25 tools** (see `docs/ACTIONS.md`).
+   This breaks the kickoff rule "≤15 tools". Mitigation: `?tools=core` on the MCP link lists only 15 everyday
+   tools (every tool still answers when called by name); `tap_text` and `list_apps` stay as hidden aliases.
+4. Standing schema cost: full list 10,835 chars (~3.0k tokens), core list 6,998 chars (~1.9k tokens), was
+   5,170 bytes (~1.3k tokens) with 15 tools. With prompt caching it is paid once per conversation, then ~10%.
 
 ## Open (awaiting Aryan)
 
@@ -73,3 +76,15 @@ Cloud AI ──HTTPS MCP──> Render relay (public /mcp, bearer token) <──
 - 2026-12-09: STOP verified on the A30 (pill STOP during ask_user → call refused with the STOP message). Kill via notification verified on the A30 (call cut: "Phone disconnected", then "Phone offline"). A30 volume buttons are broken, so added **hold STOP = kill** and a **"Kill VAYU" Quick Settings tile** (tap again re-arms); both verified on the emulator. Fixed: kill while the socket was still connecting could leave it online.
 - 2026-12-09: Bug from A30: wait_for matched VAYU's own notification ("waiting for X") in the shade. VAYU's notification is now filtered out of every screen read.
 - 2026-12-09: **File transfer** (`file` tool; `screenshot` folded into `get_screen image=true` to stay at 15). Relay file store (PUT/GET /files/<key>, 1 h TTL, 500 MB cap, phone must be online). Emulator: 5 s mp4 up and back byte-identical; 40 MB in 54 s (emulator CPU-bound); duplicate names become "clip (1).mp4"; videos indexed in MediaStore Movies/VAYU. Untested on A30.
+- 2026-12-09: **Tools v3 + UI v3 (emulator).** 25 one-call buttons (`docs/ACTIONS.md`), relay core tier,
+  per-tool timeouts. `relay/scripts/e2e.js` runs 48 checks through the relay: all pass on the Android 11
+  emulator (release build). Bugs found and fixed on the way: the Volume Down kill detector counted the AI's
+  own ringer/DND/volume changes and killed VAYU mid-run (now ignored for 2.5 s after each AI action; three real
+  presses still kill, verified); Quick Settings tiles read as "On"/"Off" (now named from their description);
+  toggles took 38 s (Android's own state first, direct DND/rotation/Bluetooth, tile by name); App info, Settings
+  pages, SMS and the dialer opened late or under the shade on a slow phone; VAYU ANR'd from overlay redraws.
+  Notification reply now also uses the smartwatch reply action (a real SMS was answered from its notification).
+- 2026-12-09: **UI v3.** Liquid-glass app (refraction drawn by re-rendering the background magnified inside each
+  shape, since Android 11 has no blur), glowing gradient cursor, glass control pill. Release build is R8-shrunk,
+  17 MB, not debuggable. Not yet seen on the A30: performance of the glass on a Mali-G71 MP2 is unmeasured.
+- Open: every ✅ in ACTIONS.md is emulator-only; One UI tile names, App info layout and Samsung dialogs need an A30 pass.

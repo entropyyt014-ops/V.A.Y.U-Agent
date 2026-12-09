@@ -11,7 +11,8 @@ The phone dials out to the relay, so it needs no public IP and no open port.
 
 ## Set up (5 minutes)
 
-1. **Install the APK.** Download `vayu-debug-apk` from the latest GitHub Actions run (or `./gradlew assembleDebug`).
+1. **Install the APK.** Download `vayu-apk` from the latest GitHub Actions run (or `./gradlew assembleRelease`).
+   The release APK is the fast one: the debug APK is not compiled ahead of time and its UI runs several times slower.
 2. **Open VAYU** and follow the setup card:
    - turn on *Accessibility › Installed apps › VAYU agent*;
    - allow it to ignore battery optimisation.
@@ -33,11 +34,29 @@ The link contains the phone's secret key. Anyone with it can use the phone; **Ne
 | **⏻ Kill** | **hold STOP** on the pill, **Quick Settings tile "Kill VAYU"** (tap again to re-arm), app, notification, Volume Down ×3 | Disconnects from the relay and refuses everything until you re-arm in the app |
 | **ask_user** | AI-initiated | The AI hands over for OTPs, CAPTCHAs, payments; you tap **Done** or **Can't** |
 
-## Tools (15)
+## Tools (25 buttons)
 
-| See | Act | Macros | Human | Files |
-|---|---|---|---|---|
-| `get_screen` (`image=true` = screenshot) `find` | `tap` `tap_text` `type_text` `swipe` `press_key` | `open_app` `open_link` `list_apps` `scroll_until` `wait_for` `run_steps` | `ask_user` | `file` |
+Each tool is one thing a person does with their thumb, so the AI presses one button instead of
+composing taps and reading screenshots. The full map, human action → button, is in
+[`docs/ACTIONS.md`](docs/ACTIONS.md).
+
+| See | Touch | Type | Move around | Phone | People | Flow |
+|---|---|---|---|---|---|---|
+| `get_screen` `screenshot` `find` | `tap` `long_press` `swipe` `drag` `pinch` `scroll_until` `set_value` | `type_text` `edit` | `press_key` `open_app` `open_link` `apps` | `device` | `notifications` `call` `message` `file` | `wait_for` `run_steps` `routine` `ask_user` |
+
+- `get_screen` is the screen reader: one line per element (`[12] switch "Dark theme" =off`), ids the AI
+  acts on, on-device OCR for text that only exists as pixels (`ocr=true`, also automatic when the
+  accessibility tree is nearly empty). `screenshot` adds numbered boxes that match the ids.
+- `device` covers what Quick Settings and the volume keys do: Wi-Fi, Bluetooth, DND, dark mode, torch,
+  flight mode, rotation, battery saver (checks Android's own state first and touches nothing if it is
+  already right), volume, brightness, ringer, media keys, wake, unlock, alarm, timer.
+- `routine` saves a sequence of calls on the phone as a new button with `{{params}}`; running it costs one
+  call and zero model turns inside.
+- Old names `tap_text` and `list_apps` still work.
+
+**Smaller tool list.** Add `?tools=core` to the MCP link to expose only the 15 everyday tools
+(get_screen, screenshot, tap, long_press, swipe, type_text, set_value, press_key, wait_for, open_app,
+open_link, device, run_steps, ask_user, file). Every tool still works when called by name.
 
 ### Files between the AI and the phone
 
@@ -60,6 +79,8 @@ Bytes go through the relay, never through the AI's context, so a 100 MB video co
 - Every action waits for the UI to settle, then returns **only what changed** (`~ [12] switch "Dark mode" =on`).
 - Screenshots are opt-in and downscaled; OCR (`get_screen ocr=true`) reads text inside images without sending an image.
 - `run_steps` runs a known sequence in one call and stops at the first failed `expect`.
+- One-call buttons replace multi-turn flows. Each model turn re-reads the whole conversation, so the
+  number of calls, not the size of one reply, drives the bill. Measured numbers: `docs/RESULTS.md`.
 
 ## Repo layout
 
@@ -68,15 +89,22 @@ Bytes go through the relay, never through the AI's context, so a 100 MB video co
 | `app/` | Android app `com.vayu.agent` (Kotlin, Compose UI) |
 | `app/.../screen/` | Screen → compact text, stable ids, diffs (pure Kotlin, unit-tested) |
 | `app/.../a11y/` | Accessibility service: tree, gestures, settle detection, screenshots, Volume-Down kill |
-| `app/.../overlay/` | Pointer layer and control pill |
-| `app/.../tools/ToolRouter.kt` | The executor: every tool call goes through it |
+| `app/.../overlay/` | Glowing pointer layer and the glass control pill |
+| `app/.../ui/` | The app: liquid-glass Compose UI (`Glass.kt` fakes refraction without blur, which Android 11 lacks) |
+| `app/.../tools/` | The executor (`ToolRouter.kt`) and one file per group of buttons |
 | `relay/` | Node MCP relay for Render; `relay/shared/tools.json` holds the tool definitions |
+| `relay/scripts/e2e.js` | Calls every button on a live phone through the relay and checks the reply |
+| `relay/scripts/measure.js` | Same tasks done with primitives vs buttons: calls, reply size, time, token model |
 | `docs/PLAN.md` | Phase status |
 
 ## Develop
 
 ```bash
-./gradlew :app:testDebugUnitTest :app:assembleDebug
+./gradlew :app:testDebugUnitTest :app:assembleRelease
+```
+
+```bash
+node relay/scripts/e2e.js <mcp-link>
 ```
 
 ```bash
