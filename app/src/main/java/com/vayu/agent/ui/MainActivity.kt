@@ -92,12 +92,29 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        handleLink(intent)
         AgentService.start(this)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Bg, surface = Card)) {
                 Home(resumeTick)
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleLink(intent)
+    }
+
+    /** vayu://relay?url=https://my-relay.onrender.com */
+    private fun handleLink(i: Intent?) {
+        val data = i?.data ?: return
+        if (data.scheme != "vayu" || data.host != "relay") return
+        val url = data.getQueryParameter("url")?.trim().orEmpty()
+        if (!url.startsWith("http://") && !url.startsWith("https://")) return
+        Prefs.relayUrl = url
+        Relay.restart(this)
+        resumeTick++
     }
 
     override fun onResume() {
@@ -136,7 +153,7 @@ private fun Home(tick: Int) {
         Header(conn, control)
         if (!a11y || !battery) SetupCard(a11y, battery)
         ControlCard(control, status)
-        ConnectCard(conn, detail)
+        androidx.compose.runtime.key(tick) { ConnectCard(conn, detail) }
         PointerCard()
         ActivityCard(log)
         Text(

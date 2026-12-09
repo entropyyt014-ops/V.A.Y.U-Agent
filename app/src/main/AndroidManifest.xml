@@ -27,6 +27,7 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:label="VAYU"
         android:supportsRtl="true"
+        android:usesCleartextTraffic="true"
         android:theme="@style/Theme.Vayu">
 
         <activity
@@ -37,6 +38,13 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- vayu://relay?url=https://... sets the relay in one tap (link or QR). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="vayu" android:host="relay" />
             </intent-filter>
         </activity>
 
