@@ -26,6 +26,7 @@ import com.vayu.agent.tools.ToolRouter.settleOnPackage
 import com.vayu.agent.tools.ToolRouter.settledSnap
 import com.vayu.agent.tools.ToolRouter.snap
 import com.vayu.agent.tools.ToolRouter.start
+import com.vayu.agent.tools.ToolRouter.startAndSettle
 import com.vayu.agent.tools.ToolRouter.svc
 import com.vayu.agent.tools.ToolRouter.tracker
 import kotlinx.coroutines.delay
@@ -169,9 +170,8 @@ internal object Nav {
             search.isNotEmpty() -> {
                 Agent.touch("searching \"${search.take(24)}\"")
                 val web = Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, search)
-                if (web.resolveActivity(app.packageManager) != null) start(web, "search the web")
-                else start(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(search))), "open a browser")
-                val (after, ms) = settledSnap(500, 8000)
+                val (after, ms) = if (web.resolveActivity(app.packageManager) != null) startAndSettle(web, "search the web")
+                else startAndSettle(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(search))), "open a browser")
                 return Out("✓ searched \"${search.take(40)}\" · ${ms}ms\n" + after.format())
             }
             url.isEmpty() -> throw ToolError("Give url, search or settings.")
@@ -181,8 +181,7 @@ internal object Nav {
         val intent = if (full.startsWith("intent:")) Intent.parseUri(full, Intent.URI_INTENT_SCHEME)
         else Intent(Intent.ACTION_VIEW, Uri.parse(full))
         a.optString("package").takeIf { it.isNotBlank() }?.let { p -> intent.setPackage(Apps.resolve(app, p)?.pkg ?: p) }
-        start(intent, "open $url")
-        val (after, ms) = settledSnap(400, 6000)
+        val (after, ms) = startAndSettle(intent, "open $url")
         return Out("✓ opened link · ${ms}ms\n" + after.format())
     }
 
@@ -190,7 +189,9 @@ internal object Nav {
         val action = SETTINGS[page] ?: page.takeIf { it.startsWith("android.settings.") }
             ?: throw ToolError("Unknown settings page \"$page\". Pages: ${SETTINGS.keys.joinToString()}")
         val pkg = if (pkgArg.isEmpty()) app.packageName else (Apps.resolve(app, pkgArg)?.pkg ?: pkgArg)
-        val intent = Intent(action)
+        // CLEAR_TASK: otherwise Android only brings back the Settings task as it was left
+        // (e.g. on the Sound page) when its first screen happens to be this same page.
+        val intent = Intent(action).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)
         if (page in PER_APP) intent.data = Uri.parse("package:$pkg")
         if (page == "app_notifications") intent.putExtra(Settings.EXTRA_APP_PACKAGE, pkg)
         Agent.touch("opening $page settings")
@@ -198,8 +199,7 @@ internal object Nav {
             if (page == "hotspot" || page == "notifications") return settingsPage(if (page == "hotspot") "network" else "main", pkgArg)
             throw ToolError("This phone has no \"$page\" settings page.")
         }
-        start(intent, "open $page settings")
-        val (after, ms) = settledSnap(400, 5000)
+        val (after, ms) = startAndSettle(intent, "open $page settings")
         return Out("✓ opened $page settings · ${ms}ms\n" + after.format())
     }
 

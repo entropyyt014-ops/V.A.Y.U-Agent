@@ -1,9 +1,11 @@
 package com.vayu.agent.tools
 
+import android.accessibilityservice.AccessibilityService
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.graphics.Rect
+import android.os.Build
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import com.vayu.agent.a11y.VayuAccessibilityService
@@ -201,7 +203,8 @@ object ToolRouter {
     @Volatile internal var actedAt = 0L
         private set
 
-    internal fun markAction() { actedAt = SystemClock.uptimeMillis() }
+    /** Every AI touch, key or setting change goes through here; it may also move a volume. */
+    internal fun markAction() { actedAt = SystemClock.uptimeMillis(); Agent.quietAudio() }
 
     internal suspend fun settledSnap(quiet: Long = 300, max: Long = 3000): Pair<Snapshot, Long> {
         val before = tracker.last
@@ -242,18 +245,60 @@ object ToolRouter {
     internal fun diffSince(before: Snapshot?, after: Snapshot) = ScreenTracker.diff(before, after)
 
     /** Waits for [pkg] to be in front (an app or a system screen we just started). */
-    internal suspend fun settleOnPackage(pkg: String, maxMs: Long = 8000): Pair<Snapshot, Long> {
+    /**
+     * Waits until [pkg] is in front (a cheap check, no tree read; slow phones can take seconds to
+     * cold-start an app), lets its content settle, then reads the screen once.
+     */
+    internal suspend fun settleOnPackage(pkg: String, maxMs: Long = 15000): Pair<Snapshot, Long> {
         val t0 = SystemClock.uptimeMillis()
-        var s: Snapshot
-        do {
-            svc().settle(400, 6000, since = actedAt, firstEventMs = 3000)
-            s = snap()
-        } while (s.info.pkg != pkg && SystemClock.uptimeMillis() - t0 < maxMs)
-        return s to (SystemClock.uptimeMillis() - t0)
+        while (SystemClock.uptimeMillis() - t0 < maxMs && svc().topPackage() != pkg) delay(120)
+        svc().settle(400, 4000, minMs = 50, since = actedAt, firstEventMs = 300)
+        return snap() to (SystemClock.uptimeMillis() - t0)
+    }
+
+    /**
+     * Starts [intent] and waits until the app that handles it is in front (slow phones take seconds
+     * to cold-start an app), then reads the screen. Trampolines (telecom → dialer) and choosers
+     * count as soon as some other app holds the front.
+     */
+    internal suspend fun startAndSettle(intent: Intent, what: String, maxMs: Long = 15000): Pair<Snapshot, Long> {
+        val target = try { intent.resolveActivity(app.packageManager)?.packageName } catch (_: Exception) { null }
+            ?.takeIf { it != "android" }
+        val from = svc().topPackage()
+        start(intent, what)
+        val t0 = SystemClock.uptimeMillis()
+        while (SystemClock.uptimeMillis() - t0 < maxMs) {
+            val top = svc().topPackage()
+            val elapsed = SystemClock.uptimeMillis() - t0
+            // Same app as before (a settings page inside Settings): wait for its new window, but not
+            // forever: an intent can also just bring the app forward without anything new.
+            if (top != null && top == target && (top != from || svc().lastWindowAt >= actedAt || elapsed > 4000)) break
+            if (top != null && top != from && top != VayuAccessibilityService.SYSTEM_UI && elapsed > (if (target == null) 300 else 2500)) break
+            delay(120)
+        }
+        svc().settle(400, 4000, minMs = 50, since = actedAt, firstEventMs = 600)
+        return snap() to (SystemClock.uptimeMillis() - t0)
+    }
+
+    /** Collapses the notification shade / quick settings if they are open. True if they were. */
+    internal suspend fun closeShade(): Boolean {
+        if (svc().topPackage() != VayuAccessibilityService.SYSTEM_UI || svc().isKeyguardShowing()) return false
+        markAction()
+        if (Build.VERSION.SDK_INT >= 31) svc().global(AccessibilityService.GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
+        else @Suppress("DEPRECATION") app.sendBroadcast(Intent(Intent.ACTION_CLOSE_SYSTEM_DIALOGS))
+        val t0 = SystemClock.uptimeMillis()
+        while (SystemClock.uptimeMillis() - t0 < 1500 && svc().topPackage() == VayuAccessibilityService.SYSTEM_UI) delay(80)
+        if (svc().topPackage() == VayuAccessibilityService.SYSTEM_UI) {
+            svc().global(AccessibilityService.GLOBAL_ACTION_BACK)
+            delay(400)
+        }
+        return true
     }
 
     /** Starts an activity (VAYU's accessibility service may start them from the background). */
-    internal fun start(intent: Intent, what: String) {
+    internal suspend fun start(intent: Intent, what: String) {
+        // An app opened under the pulled-down shade would stay hidden behind it.
+        closeShade()
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         markAction()
         try {
@@ -313,6 +358,23 @@ object ToolRouter {
     }
 
     /** The first visible element whose label is exactly one of [labels] (dialog buttons and such). */
+    /**
+     * Waits until one of [labels] is on screen (one cheap text query per poll, no tree walk), then
+     * lets the screen settle. Slow phones show a page's frame first and fill its list seconds later.
+     */
+    internal suspend fun waitForAny(labels: List<String>, maxMs: Long = 8000): Boolean {
+        val t0 = SystemClock.uptimeMillis()
+        while (SystemClock.uptimeMillis() - t0 < maxMs) {
+            val root = svc().topRoot()
+            val hit = root != null && labels.any { l ->
+                try { root.findAccessibilityNodeInfosByText(l).isNotEmpty() } catch (_: Exception) { false }
+            }
+            if (hit) { svc().settle(250, 1500, minMs = 0, firstEventMs = 0); return true }
+            delay(150)
+        }
+        return false
+    }
+
     internal fun findAny(labels: List<String>, actionableOnly: Boolean = true): Target? {
         val s = snap()
         for (l in labels) {

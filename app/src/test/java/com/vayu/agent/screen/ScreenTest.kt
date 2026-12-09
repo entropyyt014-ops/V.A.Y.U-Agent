@@ -198,4 +198,17 @@ class ScreenTest {
         assertTrue(Snapshot(info.copy(locked = true), emptyList()).header().endsWith(" · locked"))
         assertTrue(Snapshot(info.copy(locked = true, awake = false), emptyList()).header().endsWith(" · screen off"))
     }
+
+    @Test fun quickSettingsTileTakesItsNameFromTheDescription() {
+        val tile = ScreenParser.parse(root(
+            UiNode(
+                cls = "android.widget.Switch", text = "On", desc = "Wi-Fi,AndroidWifi,Limited connection",
+                checkable = true, checked = true, clickable = true, bounds = Box(401, 446, 677, 738),
+                children = listOf(UiNode(cls = "android.widget.TextView", text = "AndroidWifi", bounds = Box(453, 611, 624, 655))),
+            ),
+        ), screen).single()
+        assertEquals("switch", tile.role)
+        assertEquals("Wi-Fi, AndroidWifi, Limited connection", tile.label)
+        assertEquals("on", tile.value)
+    }
 }

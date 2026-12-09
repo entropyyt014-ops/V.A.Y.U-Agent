@@ -25,6 +25,7 @@ import com.vayu.agent.tools.ToolRouter.markAction
 import com.vayu.agent.tools.ToolRouter.settledSnap
 import com.vayu.agent.tools.ToolRouter.snap
 import com.vayu.agent.tools.ToolRouter.start
+import com.vayu.agent.tools.ToolRouter.startAndSettle
 import com.vayu.agent.tools.ToolRouter.svc
 import com.vayu.agent.tools.ToolRouter.tapTarget
 import com.vayu.agent.tools.ToolRouter.target
@@ -115,8 +116,10 @@ internal object Comm {
         val msgs = messages(ex)
         val body = (if (msgs.isNotEmpty()) msgs.joinToString(" | ") else text ?: "").replace(Regex("\\s+"), " ")
         val acts = n.actions?.map { it.title.toString() + if (it.remoteInputs?.isNotEmpty() == true) "✎" else "" }.orEmpty()
+        val watchReply = acts.none { it.endsWith("✎") } && Notification.WearableExtender(n).actions.any { it.remoteInputs?.isNotEmpty() == true }
         return "[n${nid(sbn.key)}] ${appLabel(sbn)} · ${title ?: ""}: ${Element.cut(body, 300)} · ${age(sbn.postTime)}" +
-            (if (acts.isNotEmpty()) " · buttons: ${acts.joinToString()}" else "") + (if (sbn.isOngoing) " · ongoing" else "")
+            (if (acts.isNotEmpty()) " · buttons: ${acts.joinToString()}" else "") + (if (watchReply) " · can reply" else "") +
+            (if (sbn.isOngoing) " · ongoing" else "")
     }
 
     private fun age(t: Long): String {
@@ -155,7 +158,10 @@ internal object Comm {
 
     private fun reply(sbn: StatusBarNotification, a: JSONObject): Out {
         val text = a.optString("text").ifEmpty { throw ToolError("reply needs text") }
-        val action = sbn.notification.actions?.firstOrNull { it.remoteInputs?.isNotEmpty() == true }
+        // Some apps (AOSP Messaging, older chat apps) put their reply box only in the smartwatch
+        // extension; it works the same from the phone.
+        val action = (sbn.notification.actions.orEmpty().asList() + Notification.WearableExtender(sbn.notification).actions)
+            .firstOrNull { it.remoteInputs?.isNotEmpty() == true }
             ?: throw ToolError("This notification has no reply box. Use action=open and type in the app.")
         val intent = Intent()
         val results = Bundle()
@@ -205,12 +211,11 @@ internal object Comm {
         val before = tracker.last
         Agent.touch("calling $to")
         if (granted(Manifest.permission.CALL_PHONE)) {
-            start(Intent(Intent.ACTION_CALL, Uri.parse("tel:" + Uri.encode(num))), "place calls")
+            startAndSettle(Intent(Intent.ACTION_CALL, Uri.parse("tel:" + Uri.encode(num))), "place calls")
         } else {
-            start(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(num))), "dial numbers")
-            settledSnap(400, 5000)
+            val (dialer, _) = startAndSettle(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(num))), "dial numbers")
             // The dialer shows the number: press its call button.
-            val btn = snap().elements.firstOrNull { e ->
+            val btn = dialer.elements.firstOrNull { e ->
                 e.actionable && e.role != "input" && e.label.lowercase().let { l ->
                     l == "call" || l == "dial" || l == "voice call" || l.startsWith("call ") || l == "dial button"
                 }
@@ -283,8 +288,7 @@ internal object Comm {
                 Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text).setPackage(ap.pkg)
             }
         }
-        start(intent, "send messages with $appName")
-        val (after, _) = settledSnap(500, 7000)
+        val (after, _) = startAndSettle(intent, "send messages with $appName")
         if (!send) return Out("✓ opened $appName with the text: pick the chat and send (tap Send)\n" + diffSince(before, after))
         // Apps that ignore prefilled text: type it into the empty message box.
         val boxes = after.elements.filter { it.role == "input" }

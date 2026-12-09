@@ -263,8 +263,7 @@ object Files {
         val launch = if (pkg == null && act == "share") Intent.createChooser(intent, "Share").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) else intent
         val before = ToolRouter.tracker.last
         Agent.touch("${if (act == "open") "opening" else "sharing"} ${src.name.take(24)}")
-        ToolRouter.start(launch, if (act == "open") "open ${src.name}" else "share ${src.name}")
-        val (after, ms) = ToolRouter.settledSnap(500, 7000)
+        val (after, ms) = ToolRouter.startAndSettle(launch, if (act == "open") "open ${src.name}" else "share ${src.name}")
         return ToolRouter.Out("✓ ${if (act == "open") "opened" else "shared"} ${src.name}${if (pkg != null) " → $appName" else ""} · ${ms}ms\n" +
             ToolRouter.diffSince(before, after))
     }

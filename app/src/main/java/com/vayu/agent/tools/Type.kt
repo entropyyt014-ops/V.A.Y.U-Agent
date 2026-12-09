@@ -28,6 +28,13 @@ import org.json.JSONObject
 /** Keyboard work: type, clear, backspace, select, copy/cut/paste, clipboard. */
 internal object Type {
 
+    /** What a person would call the field: its label on the last screen read, else its hint. */
+    private fun fieldLabel(node: AccessibilityNodeInfo, box: Box): String {
+        tracker.last?.elements?.firstOrNull { it.role == "input" && it.box == box && it.label.isNotEmpty() }?.let { return it.label }
+        return listOfNotNull(node.hintText, node.contentDescription, node.viewIdResourceName?.substringAfterLast('/'))
+            .map { it.toString().trim() }.firstOrNull { it.isNotEmpty() } ?: "field"
+    }
+
     suspend fun typeText(a: JSONObject): Out {
         val text = a.optString("text")
         val s = svc()
@@ -54,6 +61,7 @@ internal object Type {
         if (box == null) {
             val r = Rect().also { node.getBoundsInScreen(it) }
             box = Box(r.left, r.top, r.right, r.bottom)
+            label = fieldLabel(node, box)
         }
         Agent.touch("typing \"${text.take(24)}\"")
         s.overlay.pointAt(box.cx, box.cy, box, label)

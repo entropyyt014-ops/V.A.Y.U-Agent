@@ -119,6 +119,8 @@ class VayuAccessibilityService : AccessibilityService() {
     private val volumeDrops = ArrayDeque<Long>()
     private val volumeReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(c: android.content.Context, i: android.content.Intent) {
+            // The AI's own volume/ringer/DND changes also lower volumes: never count those.
+            if (SystemClock.uptimeMillis() < Agent.aiAudioUntil) return
             val now = i.getIntExtra("android.media.EXTRA_VOLUME_STREAM_VALUE", -1)
             val prev = i.getIntExtra("android.media.EXTRA_PREV_VOLUME_STREAM_VALUE", -1)
             if (now < 0 || prev < 0 || now >= prev) return
@@ -195,6 +197,17 @@ class VayuAccessibilityService : AccessibilityService() {
         val win = wins.firstOrNull { it.isActive && it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }
         return root to win
     }
+
+    /** The root a human is looking at, without walking its tree (a couple of IPCs, not hundreds). */
+    fun topRoot(): AccessibilityNodeInfo? {
+        val wins: List<AccessibilityWindowInfo> = try { windows } catch (_: Exception) { emptyList() }
+        return pickRoot(wins).first
+    }
+
+    fun topPackage(): String? = topRoot()?.packageName?.toString()
+
+    fun isKeyguardShowing(): Boolean =
+        try { getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked } catch (_: Exception) { false }
 
     fun capture(): Capture {
         val wins: List<AccessibilityWindowInfo> = try { windows } catch (_: Exception) { emptyList() }

@@ -188,14 +188,30 @@ internal object Touch {
 
     suspend fun setValue(a: JSONObject): Out {
         val value = a.opt("value")?.toString()?.trim() ?: throw ToolError("value is required")
-        val t = targetOf(a)
-        val el = t.el ?: throw ToolError("set_value needs an element (id or text), not x,y.")
+        val found = targetOf(a)
+        val label = found.el ?: throw ToolError("\"${found.label.take(40)}\" is only readable in the picture (OCR), not a control VAYU can set: tap or swipe it instead.")
+        // "Media volume" is often a text above its slider or beside its switch: set that control.
+        val el = controlFor(label) ?: label
+        val t = if (el === label) found else target(el.id)
         return when {
             el.role in TOGGLES || el.value == "on" || el.value == "off" -> setToggle(t, el, value)
             el.role == "slider" -> setSlider(t, el, value)
             el.role == "input" -> Type.typeText(JSONObject().put("id", el.id).put("text", value))
             else -> choose(t, el, value)
         }
+    }
+
+    private fun controlFor(el: Element): Element? {
+        if (el.actionable || el.value != null) return null
+        val s = tracker.last ?: return null
+        val h = (el.box.b - el.box.t).coerceAtLeast(1)
+        return s.elements.filter { c ->
+            c.id != el.id && (c.role == "slider" || c.role in TOGGLES || c.role == "input" || c.role == "dropdown")
+        }.filter { c ->
+            val sameRow = c.box.t < el.box.b && c.box.b > el.box.t && c.box.l >= el.box.l
+            val below = c.box.t >= el.box.t && c.box.t - el.box.b < maxOf(200, h * 3) && c.box.r > el.box.l && c.box.l < el.box.r + 300
+            sameRow || below
+        }.minByOrNull { c -> kotlin.math.abs(c.box.t - el.box.t) + kotlin.math.abs(c.box.l - el.box.l) / 4 }
     }
 
     private suspend fun setToggle(t: Target, el: Element, value: String): Out {

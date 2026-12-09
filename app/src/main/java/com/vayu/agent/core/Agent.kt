@@ -33,6 +33,17 @@ object Agent {
 
     @Volatile private var handoff: CompletableDeferred<Boolean>? = null
     @Volatile var stopHook: (() -> Unit)? = null
+    /**
+     * Until this uptime, volume drops come from the AI's own actions (device volume, ringer, DND,
+     * a volume slider), so the volume-broadcast kill detector must not count them.
+     */
+    @Volatile var aiAudioUntil: Long = 0L
+
+    /**
+     * Marks the next 2.5 s as the AI's own audio change. Set per action, not per call, so the
+     * user's Volume Down presses still kill VAYU while a long call waits (ask_user, wait_for).
+     */
+    fun quietAudio() { aiAudioUntil = android.os.SystemClock.uptimeMillis() + 2500 }
 
     fun init() {
         control.value = if (Prefs.armed) Control.ACTIVE else Control.KILLED

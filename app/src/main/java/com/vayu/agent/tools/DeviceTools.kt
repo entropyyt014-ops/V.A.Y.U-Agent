@@ -14,7 +14,9 @@ import android.location.LocationManager
 import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.wifi.WifiManager
 import android.os.BatteryManager
+import android.os.Build
 import android.os.Environment
 import android.os.PowerManager
 import android.os.StatFs
@@ -59,7 +61,10 @@ internal object DeviceTools {
 
     suspend fun run(args: JSONObject): Out {
         val act = args.optString("action").ifBlank { "status" }
-        return dispatch(act, normalize(act, args))
+        // Volume, ringer and DND changes lower stream volumes: keep the Volume Down kill detector
+        // from counting them as the user's presses (it did, and killed VAYU mid-test).
+        Agent.quietAudio()
+        try { return dispatch(act, normalize(act, args)) } finally { Agent.quietAudio() }
     }
 
     /** The schema advertises one generic "value"; map it onto each action's own argument. */
@@ -182,37 +187,218 @@ internal object DeviceTools {
         }
     }
 
+    private fun tileName(e: Element) = cleanTile(e.label)
+
     private fun shadeOpen(s: Snapshot) = s.info.pkg == VayuAccessibilityService.SYSTEM_UI
 
     private suspend fun openShade(): Snapshot {
-        markAction()
-        svc().global(GLOBAL_ACTION_QUICK_SETTINGS)
-        var s = settledSnap(300, 2500).first
-        if (!shadeOpen(s)) { svc().settle(300, 1500); s = snap() }
-        return s
-    }
-
-    private suspend fun closeShade() {
-        repeat(2) {
-            if (!shadeOpen(snap())) return
-            markAction()
-            svc().global(GLOBAL_ACTION_BACK)
-            svc().settle(250, 1500, since = ToolRouter.actedAt)
-        }
+        openShadeFast()
+        return snap()
     }
 
     private suspend fun toggle(a: JSONObject): Out {
         val name = a.optString("name").trim().ifEmpty { throw ToolError("toggle needs name, e.g. wifi, bluetooth, airplane, torch, location, hotspot, dnd, rotation, battery_saver, dark_mode, mobile_data, nfc") }
         val want = a.optString("state", "toggle").trim().lowercase()
-        val words = TILES[key(name)] ?: listOf(name.lowercase())
-        val before = tracker.last
+        if (want !in setOf("toggle", "") && parseOnOff(want) == null) throw ToolError("state must be on, off or toggle")
+        val k = key(name)
+        val words = TILES[k] ?: listOf(name.lowercase())
+        // Ask Android first: if the setting is already as wanted, no shade, no taps.
+        val sys = systemState(k)
+        if (sys != null && want != "toggle" && want.isNotEmpty() && parseOnOff(want) == sys) {
+            return Out("✓ ${pretty(k, name)} already ${onOff(sys)}")
+        }
+        val goal = if (want == "toggle" || want.isEmpty()) sys?.not() else parseOnOff(want)
+        direct(k, goal)?.let { return it }
         Agent.touch("quick settings: $name")
-        var s = openShade()
+        if (!openShadeFast()) throw ToolError("Quick settings did not open.")
+        // Fast path: ask System UI for the tile by name (one IPC) instead of reading the whole shade.
+        // The panel can still be sliding open, so look again for a moment before reading everything.
+        var node: AccessibilityNodeInfo? = null
+        val t0 = SystemClock.uptimeMillis()
+        while (node == null && SystemClock.uptimeMillis() - t0 < 2500) {
+            node = findTileNode(words)
+            if (node == null) delay(150)
+        }
+        node?.let { n -> fastToggle(n, k, name, goal)?.let { return it } }
+        return slowToggle(name, goal, words)
+    }
+
+    /**
+     * Settings Android lets VAYU change itself when the matching access is granted: Do Not Disturb
+     * (DND access), auto-rotate (Modify system settings), Bluetooth (Android 12 and older). No shade,
+     * no taps, nothing that a different Quick Settings layout can break. Null: use the tile.
+     */
+    @Suppress("DEPRECATION", "MissingPermission")
+    private suspend fun direct(k: String, goal: Boolean?): Out? {
+        if (goal == null) return null
+        val done = try {
+            when (k) {
+                "dnd" -> {
+                    val nm = app.getSystemService(NotificationManager::class.java)
+                    if (!nm.isNotificationPolicyAccessGranted) return null
+                    markAction()
+                    nm.setInterruptionFilter(if (goal) NotificationManager.INTERRUPTION_FILTER_PRIORITY else NotificationManager.INTERRUPTION_FILTER_ALL)
+                    true
+                }
+                "rotation" -> {
+                    if (!Settings.System.canWrite(app)) return null
+                    Settings.System.putInt(app.contentResolver, Settings.System.ACCELEROMETER_ROTATION, if (goal) 1 else 0)
+                }
+                "bluetooth" -> {
+                    if (Build.VERSION.SDK_INT > 32) return null
+                    val ad = app.getSystemService(BluetoothManager::class.java)?.adapter ?: return null
+                    if (goal) ad.enable() else ad.disable()
+                }
+                else -> return null
+            }
+        } catch (_: SecurityException) { return null }
+        if (!done) return null
+        val t0 = SystemClock.uptimeMillis()
+        while (SystemClock.uptimeMillis() - t0 < 6000) {
+            if (systemState(k) == goal) return Out("✓ ${pretty(k, k)} ${onOff(goal)}")
+            delay(150)
+        }
+        return null // did not take: try the tile
+    }
+
+    private fun pretty(k: String, name: String) = when (k) {
+        "wifi" -> "Wi-Fi"; "dnd" -> "Do Not Disturb"; "torch" -> "Flashlight"; "rotation" -> "Auto-rotate"
+        "battery_saver" -> "Battery saver"; "dark_mode" -> "Dark mode"; "mobile_data" -> "Mobile data"
+        "airplane" -> "Airplane mode"; "nfc" -> "NFC"
+        else -> name.replaceFirstChar { it.uppercase() }
+    }
+
+    /** The real setting behind a tile, read from Android (null: unknown here, trust the tile). */
+    private fun systemState(k: String): Boolean? = try {
+        val cr = app.contentResolver
+        when (k) {
+            "wifi" -> app.getSystemService(WifiManager::class.java)?.isWifiEnabled
+            "bluetooth" -> app.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled
+            "airplane" -> Settings.Global.getInt(cr, Settings.Global.AIRPLANE_MODE_ON, 0) == 1
+            "location" -> app.getSystemService(LocationManager::class.java)?.isLocationEnabled
+            "dnd" -> app.getSystemService(NotificationManager::class.java)?.currentInterruptionFilter?.let {
+                it != NotificationManager.INTERRUPTION_FILTER_ALL && it != NotificationManager.INTERRUPTION_FILTER_UNKNOWN
+            }
+            "rotation" -> Settings.System.getInt(cr, Settings.System.ACCELEROMETER_ROTATION, 0) == 1
+            "battery_saver" -> app.getSystemService(PowerManager::class.java)?.isPowerSaveMode
+            "dark_mode" -> app.getSystemService(android.app.UiModeManager::class.java)?.nightMode?.let {
+                when (it) { android.app.UiModeManager.MODE_NIGHT_YES -> true; android.app.UiModeManager.MODE_NIGHT_NO -> false; else -> null }
+            }
+            "torch" -> torchOn
+            "nfc" -> android.nfc.NfcAdapter.getDefaultAdapter(app)?.isEnabled
+            else -> null
+        }
+    } catch (_: Exception) { null }
+
+    private fun shadeUp() = svc().topPackage() == VayuAccessibilityService.SYSTEM_UI
+
+    private suspend fun openShadeFast(): Boolean {
+        markAction()
+        svc().global(GLOBAL_ACTION_QUICK_SETTINGS)
+        svc().settle(250, 2000, since = ToolRouter.actedAt)
+        repeat(15) { if (shadeUp()) return true; delay(100) }
+        return false
+    }
+
+    private suspend fun closeShadeFast() { ToolRouter.closeShade() }
+
+    /** Best tile node for [words]: visible, switch-like, name first. Null when System UI has none. */
+    private fun findTileNode(words: List<String>): AccessibilityNodeInfo? {
+        val root = svc().topRoot()?.takeIf { it.packageName == VayuAccessibilityService.SYSTEM_UI } ?: return null
+        for (w in words) {
+            val hits = try { root.findAccessibilityNodeInfosByText(w) } catch (_: Exception) { emptyList() }
+            val tiles = hits.mapNotNull { h ->
+                var n: AccessibilityNodeInfo? = h
+                var d = 0
+                while (n != null && d < 4 && !n.isClickable && !n.isCheckable) { n = n.parent; d++ }
+                n?.takeIf { (it.isClickable || it.isCheckable) && it.rangeInfo == null }
+            }
+            val best = tiles.maxByOrNull { n ->
+                val switchy = n.isCheckable || n.className?.contains("Switch") == true ||
+                    (Build.VERSION.SDK_INT >= 30 && n.stateDescription != null)
+                val starts = tileLabel(n).lowercase().startsWith(w)
+                (if (n.isVisibleToUser) 4 else 0) + (if (switchy) 2 else 0) + (if (starts) 1 else 0)
+            }
+            if (best != null) return best
+        }
+        return null
+    }
+
+    private fun tileLabel(n: AccessibilityNodeInfo): String {
+        val text = n.text?.toString()
+        val raw = if (text == null || parseOnOff(text) != null) n.contentDescription?.toString() ?: text else text
+        return cleanTile(raw ?: "")
+    }
+
+    private fun cleanTile(s: String) = s.substringBefore(" · ").substringBefore(",").trim().trimEnd('.', ',', ':', ';').trim()
+
+    private fun stateIn(s: String): Boolean? {
+        val l = s.lowercase()
+        return when {
+            Regex("(^|[,·]\\s*)on\\b").containsMatchIn(l) -> true
+            Regex("(^|[,·]\\s*)off\\b").containsMatchIn(l) -> false
+            else -> null
+        }
+    }
+
+    private fun nodeState(n: AccessibilityNodeInfo): Boolean? {
+        if (n.isCheckable) return n.isChecked
+        if (Build.VERSION.SDK_INT >= 30) n.stateDescription?.toString()?.let { sd -> (parseOnOff(sd) ?: stateIn(sd))?.let { return it } }
+        n.text?.toString()?.let { t -> parseOnOff(t)?.let { return it } }
+        return stateIn(listOfNotNull(n.contentDescription, n.text).joinToString(","))
+    }
+
+    /**
+     * Taps the tile, then watches Android's own setting (or the tile, for settings Android does not
+     * expose) for the new state. Null: fall back to the slow path.
+     */
+    private suspend fun fastToggle(n: AccessibilityNodeInfo, k: String, name: String, wanted: Boolean?): Out? {
+        if (!n.isVisibleToUser) return null
+        val before = tracker.last
+        val label = tileLabel(n).ifEmpty { pretty(k, name) }
+        val cur = systemState(k) ?: nodeState(n)
+        val goal = wanted ?: cur?.not() ?: true
+        if (cur == goal) {
+            closeShadeFast()
+            return Out("✓ $label already ${onOff(goal)}")
+        }
+        val r = android.graphics.Rect().also { n.getBoundsInScreen(it) }
+        val x = r.centerX(); val y = r.centerY()
+        val s = svc()
+        s.overlay.pointAt(x, y, com.vayu.agent.screen.Box(r.left, r.top, r.right, r.bottom), label)
+        markAction()
+        val ok = s.overlay.passThrough(x to y) { s.overlay.tapFx(x, y, 0); s.tapAt(x, y) }
+        if (!ok && !n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) throw ToolError("The tap on $label was rejected.")
+        var now: Boolean? = null
+        val t0 = SystemClock.uptimeMillis()
+        // Radios (Wi-Fi, Bluetooth, airplane) take a few seconds to switch on slow phones.
+        while (SystemClock.uptimeMillis() - t0 < 6000) {
+            delay(150)
+            now = systemState(k) ?: if (n.refresh()) nodeState(n) else null
+            if (now == goal) break
+        }
+        if (!shadeUp()) {
+            val end = ToolRouter.settledSnap().first
+            return Out("✓ tapped $label: it opened a screen instead of switching\n" + diffSince(before, end))
+        }
+        closeShadeFast()
+        return when (now) {
+            goal -> Out("✓ $label ${onOff(goal)}")
+            null -> Out("✓ tapped $label (the tile does not show its state)")
+            else -> Out("✗ tapped $label but it is still ${onOff(now)}", true)
+        }
+    }
+
+    /** Reads the whole shade and pages through it: slower, used when the tile was not found by name. */
+    private suspend fun slowToggle(name: String, wanted: Boolean?, words: List<String>): Out {
+        val before = tracker.last
+        var s = snap()
+        // The shade closed or never came up (a slow phone mid-transition): open it once more.
+        if (!shadeOpen(s) && openShadeFast()) s = snap()
         var tile: Element? = null
         for (page in 0 until 4) {
             tile = s.elements.firstOrNull { e ->
-                e.actionable && e.role !in CONTAINERS && e.role != "slider" &&
-                    words.any { w -> e.label.lowercase().let { l -> l.startsWith(w) || l.contains(" $w") || l.contains(w) } }
+                e.actionable && e.role !in CONTAINERS && e.role != "slider" && words.any { w -> e.label.lowercase().contains(w) }
             }
             if (tile != null) break
             // More tiles on the next page.
@@ -221,28 +407,23 @@ internal object DeviceTools {
             s = tracker.last ?: snap()
         }
         if (tile == null) {
-            val names = s.elements.filter { it.actionable && it.role !in CONTAINERS }.map { it.label.substringBefore(" · ").take(20) }.distinct().take(20)
-            closeShade()
+            val names = s.elements.filter { it.actionable && it.role !in CONTAINERS }.map { tileName(it).take(20) }.distinct().take(20)
+            closeShadeFast()
             throw ToolError("No \"$name\" tile in quick settings. Tiles: ${names.joinToString()}")
         }
         val cur = tileState(tile)
-        val goal = when (want) {
-            "toggle", "" -> cur?.not() ?: true
-            else -> parseOnOff(want) ?: throw ToolError("state must be on, off or toggle")
-        }
+        val goal = wanted ?: cur?.not() ?: true
+        val label = tileName(tile)
         if (cur == goal) {
-            closeShade()
-            return Out("✓ ${tile.label.substringBefore(" · ")} already ${onOff(goal)}")
+            closeShadeFast()
+            return Out("✓ $label already ${onOff(goal)}")
         }
         tapTarget(target(tile.id), 0, false, "tapped")
-        val after = snap()
+        val after = tracker.last ?: snap()
         val now = after.elements.firstOrNull { it.box.intersects(tile.box) && it.actionable && it.role !in CONTAINERS }?.let(::tileState)
-        val stillShade = shadeOpen(after)
-        if (stillShade) closeShade()
-        val end = tracker.last ?: snap()
-        val label = tile.label.substringBefore(" · ")
+        if (!shadeOpen(after)) return Out("✓ tapped $label: it opened a screen instead of switching\n" + diffSince(before, after))
+        closeShadeFast()
         return when {
-            !stillShade -> Out("✓ tapped $label: it opened a screen instead of switching\n" + diffSince(before, end))
             now == null || now == goal -> Out("✓ $label ${onOff(goal)}" + if (now == null) " (state not shown on the tile)" else "")
             else -> Out("✗ tapped $label but it is still ${onOff(now)}", true)
         }
@@ -306,11 +487,11 @@ internal object DeviceTools {
         val slider = s.elements.firstOrNull { it.role == "slider" && (it.label.contains("bright", true) || it.label.isEmpty()) }
             ?: s.elements.firstOrNull { it.role == "slider" }
         if (slider == null) {
-            closeShade()
+            closeShadeFast()
             throw ToolError("No brightness slider in quick settings. Allow VAYU \"Modify system settings\": open_link settings=write_settings, then set_value on.")
         }
         val r = Touch.setValue(JSONObject().put("id", slider.id).put("value", pct))
-        closeShade()
+        closeShadeFast()
         return Out("✓ brightness slider → " + (r.text.substringAfter(" = ", "${pct.roundToInt()}%").substringBefore(' ').substringBefore('\n')))
     }
 
@@ -364,7 +545,10 @@ internal object DeviceTools {
             else -> throw ToolError("mode must be ring, vibrate or silent")
         }
         try { am.ringerMode = mode } catch (e: SecurityException) {
-            throw ToolError("Silent mode needs Do Not Disturb access for VAYU: open_link settings=dnd_access, then set VAYU on. Or use device action=toggle name=dnd.")
+            val dnd = systemState("dnd") == true
+            throw ToolError((if (dnd) "Do Not Disturb is on, so Android" else "Android") +
+                " lets only apps with Do Not Disturb access change the ringer. Turn DND off (device action=toggle name=dnd value=off)" +
+                " or give VAYU access: open_link settings=dnd_access, then set_value VAYU on.")
         }
         return Out("✓ ringer ${a.optString("mode").ifBlank { a.optString("state") }}")
     }

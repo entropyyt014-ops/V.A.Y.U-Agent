@@ -100,8 +100,11 @@ internal object AppTools {
     }
 
     private suspend fun openDetails(pkg: String) {
-        start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")), "open App info")
-        settledSnap(400, 5000)
+        val i = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        val settingsPkg = i.resolveActivity(app.packageManager)?.packageName ?: "com.android.settings"
+        start(i, "open App info")
+        settleOnPackage(settingsPkg)
+        ToolRouter.waitForAny(listOf("Force stop", "Storage", "Uninstall", "Disable", "Notifications"))
     }
 
     private suspend fun back() {
@@ -122,6 +125,7 @@ internal object AppTools {
             return Out("✓ ${ap.label} was not running (Force stop is greyed out)")
         }
         tapTarget(btn, 0, false, "tapped")
+        ToolRouter.waitForAny(listOf("OK", "Cancel"), 5000)
         val ok = findAny(listOf("OK", "Force stop", "Force Stop", "Stop"))
             ?: throw ToolError("Tapped Force stop but no confirm button appeared.\n" + snap().format())
         tapTarget(ok, 0, false, "confirmed")
@@ -140,8 +144,7 @@ internal object AppTools {
             throw ToolError("${ap.label} is a system app: it cannot be uninstalled. apps action=settings shows Disable if the phone allows it.")
         }
         Agent.touch("uninstalling ${ap.label}")
-        start(Intent(Intent.ACTION_DELETE, Uri.parse("package:${ap.pkg}")), "uninstall ${ap.label}")
-        settledSnap(400, 5000)
+        ToolRouter.startAndSettle(Intent(Intent.ACTION_DELETE, Uri.parse("package:${ap.pkg}")), "uninstall ${ap.label}")
         val ok = findAny(listOf("OK", "Uninstall", "UNINSTALL", "Delete"))
             ?: throw ToolError("The uninstall dialog did not show an OK button.\n" + snap().format())
         tapTarget(ok, 0, false, "confirmed")
@@ -164,6 +167,7 @@ internal object AppTools {
             ?: throw ToolError("No Storage entry on ${ap.label}'s App info.\n" + snap().format())
         tapTarget(storage, 0, false, "opened")
         val words = if (cache) listOf("Clear cache", "Clear Cache") else listOf("Clear storage", "Clear data", "Clear Storage", "Clear Data")
+        ToolRouter.waitForAny(words)
         val btn = findAny(words) ?: throw ToolError("No ${words.first()} button.\n" + snap().format())
         if (btn.el?.flags?.contains("disabled") == true) {
             back(); back()
@@ -199,8 +203,7 @@ internal object AppTools {
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         val wasVersion = try { pm.getPackageInfo(target, 0).longVersionCode } catch (_: Exception) { -1L }
         Agent.touch("installing ${f.name}")
-        start(intent, "install APKs")
-        settledSnap(500, 6000)
+        ToolRouter.startAndSettle(intent, "install APKs")
         val t0 = SystemClock.uptimeMillis()
         var grantedSource = false
         while (SystemClock.uptimeMillis() - t0 < 90_000) {

@@ -177,13 +177,15 @@ object ScreenParser {
     private fun emitActionable(n: UiNode, box: Box, screen: Box, out: MutableList<Element>, web: Boolean) {
         // A clickable row that contains a switch/checkbox: report as that control.
         val toggleChild = if (n.checkable) null else firstDescendant(n) { it.checkable && it.visible }
-        val own = clean(n.text) ?: clean(n.desc)
+        // Quick Settings tiles report their state as text ("On") and their name as the description.
+        val own = if (n.checkable && isStateWord(n.text, n.stateDesc)) clean(n.desc)?.let(::spaceCommas)
+        else clean(n.text) ?: clean(n.desc)
         val absorbed = ArrayList<String>()
         val nested = ArrayList<UiNode>()
         collect(n, absorbed, nested, root = true)
 
         val label = (own?.let { listOf(it) } ?: emptyList())
-            .plus(absorbed.filter { it != own })
+            .plus(absorbed.filter { a -> own == null || !own.contains(a, ignoreCase = true) })
             .distinct()
             .take(MAX_ABSORB)
             .joinToString(" · ")
@@ -288,6 +290,16 @@ object ScreenParser {
         val t = s.toString().replace(Regex("\\s+"), " ").trim()
         return t.ifEmpty { null }
     }
+
+    private val STATE_WORDS = setOf("on", "off", "enabled", "disabled", "checked", "not checked", "unchecked", "active", "inactive")
+
+    private fun isStateWord(text: CharSequence?, stateDesc: String?): Boolean {
+        val t = clean(text)?.lowercase() ?: return false
+        return t in STATE_WORDS || (stateDesc != null && t == stateDesc.trim().lowercase())
+    }
+
+    /** "Wi-Fi,AndroidWifi,Limited connection" → "Wi-Fi, AndroidWifi, Limited connection" (not "1,000"). */
+    private fun spaceCommas(s: String) = s.replace(Regex("(?<=[^\\d\\s]),(?=[^\\d\\s])"), ", ")
 
     fun shortRes(id: String?): String? = id?.substringAfterLast('/')?.ifEmpty { null }
 

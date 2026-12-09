@@ -124,7 +124,7 @@
   },
   {
     "name": "swipe",
-    "description": "Scroll/swipe. direction = where you want to see more (down = content below). id = inside that list or item. fast flings; to_end goes to the very end. Or x1,y1,x2,y2.",
+    "description": "Scroll/swipe. direction = where you want to see more: down = content below (finger moves up; opens the app drawer from home), up = content above (finger moves down). id = inside that list or item. fast flings; to_end goes to the very end. Or x1,y1,x2,y2.",
     "inputSchema": {
       "type": "object",
       "properties": {
