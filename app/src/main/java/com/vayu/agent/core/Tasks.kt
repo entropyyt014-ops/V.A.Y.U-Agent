@@ -27,7 +27,10 @@ object Tasks {
     private val io = Executors.newSingleThreadExecutor()
     private var file: File? = null
     private val apps = LinkedHashSet<String>()
-    private val endMcp = Runnable { finish(ok = true, result = null) }
+    /** Calls started and not yet ended, queued ones included. Guarded by this object's lock. */
+    private var inFlight = 0
+    private var lastStep = 0L
+    private val endMcp = Runnable { endIfIdle() }
 
     fun init(ctx: Context) {
         val f = File(ctx.filesDir, "tasks.json")
@@ -40,6 +43,7 @@ object Tasks {
 
     // ---------------------------------------------------------------- VAYU's own brain
 
+    @Synchronized
     fun startOwn(title: String) {
         if (Agent.task.value?.active == true) finish(ok = true, result = null)
         main.removeCallbacks(endMcp)
@@ -53,31 +57,50 @@ object Tasks {
 
     // ---------------------------------------------------------------- every tool call
 
-    fun callStarted() {
+    /**
+     * Calls can arrive together (the relay runs each MCP message as it comes) and then wait on
+     * ToolRouter's lock, so each call gets its own step id, and an MCP task ends only after
+     * [MCP_GAP_MS] with no call running or queued. Returns the id to pass to [callEnded].
+     */
+    @Synchronized
+    fun callStarted(): Long {
+        inFlight++
         main.removeCallbacks(endMcp)
         val t = Agent.task.value
         if (t == null || !t.active) {
             synchronized(apps) { apps.clear() }
             Agent.task.value = TaskRun(id = System.currentTimeMillis(), title = "Your AI is working", fromApp = false)
         }
-        Agent.task.update { it?.copy(steps = (it.steps + TaskStep("Working…", StepState.RUNNING)).takeLast(KEEP_STEPS)) }
+        val id = ++lastStep
+        Agent.task.update { it?.copy(steps = (it.steps + TaskStep("Working…", StepState.RUNNING, id)).takeLast(KEEP_STEPS)) }
+        return id
     }
 
-    fun callEnded(ok: Boolean, label: String, replyChars: Int, app: String?) {
+    @Synchronized
+    fun callEnded(step: Long, ok: Boolean, label: String, replyChars: Int, app: String?) {
+        if (inFlight > 0) inFlight--
         if (app != null && app != "unknown") synchronized(apps) { apps += app }
         Agent.task.update { t ->
-            if (t == null) return@update null
+            if (t == null || !t.active) return@update t
             val steps = t.steps.toMutableList()
-            val i = steps.indexOfLast { it.state == StepState.RUNNING }
-            if (i >= 0) steps[i] = TaskStep(label, if (ok) StepState.DONE else StepState.FAILED)
+            val i = steps.indexOfFirst { it.id == step }
+            // Not in this task: it was ended under the call (a routine started from the app).
+            if (i < 0) return@update t
+            steps[i] = TaskStep(label, if (ok) StepState.DONE else StepState.FAILED, step)
             val tokens = if (t.fromApp) t.tokens else t.tokens + (replyChars / CHARS_PER_TOKEN).toInt()
             val title = if (t.fromApp) t.title else liveTitle()
             t.copy(steps = steps, tokens = tokens, title = title)
         }
-        if (Agent.task.value?.fromApp == false) main.postDelayed(endMcp, MCP_GAP_MS)
+        if (inFlight == 0 && Agent.task.value?.fromApp == false) main.postDelayed(endMcp, MCP_GAP_MS)
+    }
+
+    @Synchronized
+    private fun endIfIdle() {
+        if (inFlight == 0) finish(ok = true, result = null)
     }
 
     /** Ends the running task and files it under Recent tasks. */
+    @Synchronized
     fun finish(ok: Boolean, result: String?) {
         main.removeCallbacks(endMcp)
         val t = Agent.task.value ?: return

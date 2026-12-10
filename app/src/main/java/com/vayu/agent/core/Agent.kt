@@ -21,7 +21,8 @@ data class LogEntry(val time: Long, val tool: String, val ok: Boolean, val ms: L
 
 enum class StepState { RUNNING, DONE, FAILED }
 
-data class TaskStep(val label: String, val state: StepState)
+/** [id] ties a step to the tool call that runs it (see Tasks.callStarted). */
+data class TaskStep(val label: String, val state: StepState, val id: Long = 0)
 
 /**
  * One task as the user sees it: a request typed into VAYU, or a burst of calls from an AI over MCP.

@@ -71,13 +71,17 @@ object ToolRouter {
         // Screen events flow from every app only while the AI works (see VayuAccessibilityService.busy).
         val svc = VayuAccessibilityService.instance
         svc?.busy(true)
-        Tasks.callStarted()
+        val step = Tasks.callStarted()
         val out = try {
             mutex.withLock {
                 val job = work.async { guarded(name, args, top = true) }
                 current = job
                 try { job.await() } catch (_: CancellationException) { interrupted() } finally { current = null }
             }
+        } catch (e: Throwable) {
+            // Cancelled while queued (the relay dropped): still end the step, or the task never ends.
+            Tasks.callEnded(step, ok = false, label = stepLabel(null, name, args), replyChars = 0, app = null)
+            throw e
         } finally {
             svc?.busy(false)
         }
@@ -85,7 +89,7 @@ object ToolRouter {
         Agent.record(name, !out.isError, ms, out.text.lineSequence().firstOrNull()?.take(80) ?: "")
         // The step's name in the task timeline: what the tool said it was doing, else a plain name.
         val said = Agent.status.value.takeIf { Agent.lastActivity.value >= wall0 && it != "done" && !it.startsWith("⚠") }
-        Tasks.callEnded(!out.isError, stepLabel(said, name, args), out.text.length, tracker.last?.info?.app)
+        Tasks.callEnded(step, !out.isError, stepLabel(said, name, args), out.text.length, tracker.last?.info?.app)
         if (Agent.control.value == Control.ACTIVE) Agent.touch(if (out.isError) "⚠ ${out.text.take(40)}" else "done")
         return toJson(out)
     }
