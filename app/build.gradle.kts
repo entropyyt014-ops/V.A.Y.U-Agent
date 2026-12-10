@@ -19,8 +19,8 @@ android {
         applicationId = "com.vayu.agent"
         minSdk = 28
         targetSdk = 35
-        versionCode = 230
-        versionName = "2.3.0"
+        versionCode = 240
+        versionName = "2.4.0"
         buildConfigField("String", "DEFAULT_RELAY_URL", "\"$relayUrl\"")
         buildConfigField("String", "DEPLOY_URL", "\"https://render.com/deploy?repo=$deployRepo\"")
         // Real phones (64/32-bit ARM) and the x86_64 emulator; drops the OCR library's other ABIs.
@@ -86,6 +86,9 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    // Installs the Compose libraries' baseline profiles on sideloaded APKs too (Play does this by
+    // itself): the UI code is compiled ahead of time instead of JIT-warmed while it stutters.
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")

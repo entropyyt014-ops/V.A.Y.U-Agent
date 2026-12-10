@@ -8,6 +8,7 @@ class VayuApp : Application() {
         super.onCreate()
         Prefs.init(this)
         Agent.init()
+        Tasks.init(this)
         ToolRouter.init(this)
     }
 }

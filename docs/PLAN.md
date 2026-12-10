@@ -117,3 +117,17 @@ Cloud AI ──HTTPS MCP──> Render relay (public /mcp, bearer token) <──
   Not automatable further: deploying needs the user's own Render sign-in.
 - 2026-12-10: **v2 merged into `main` and released as v2.3.0** (Aryan's go-ahead). The Deploy button now deploys `main`.
 - Open: ACTIONS.md rows not listed in the A30 pass above are still emulator-only; One UI tile names, App info layout and Samsung dialogs need an A30 pass.
+- 2026-12-10: **v2.4 (branch `claude/project-thread-e9upbo`): lag and UI rebuild.** Aryan: v2.3.0 stutters on the
+  A30 (4 GB) and on an 8 GB phone. Causes found in the code, fixed, not yet measured on a phone:
+  (1) the accessibility service asked every app for content-changed, scrolled and text events at 50 ms all the
+  time, so every app built and shipped events to VAYU while idle; now idle = window changes only, full set only
+  while a call runs (+15 s). (2) The pointer was a full-screen translucent window that stayed attached and visible,
+  an extra full-screen layer composed on every frame of every app; now it is GONE 4.5 s after the last action.
+  (3) The glass UI redrew the whole background scene several times per element (clipPath + gradients) and on
+  every scroll frame; replaced by flat Compose. (4) The notification was reposted on every status line
+  (System UI rebuilds it each time); now only on state changes. (5) A 10 MB screenshot copy was kept forever; now
+  3 s. Also: profileinstaller (Compose baseline profiles on sideloaded installs), permissions read on resume
+  instead of a 1.5 s poll. New UI picked by Aryan (paper #FAF7F0, ink, sunflower #FFD84D, Aurora bot); he chose
+  **no input box / no in-app brain**: tasks start in the AI app; Home shows status, MCP link, routines (run
+  locally, zero tokens) and Recent tasks. Bursts of MCP calls become tasks (live timeline, reply-token meter).
+  Built on CI only (this container cannot reach dl.google.com for the Android SDK).
