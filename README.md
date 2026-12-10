@@ -1,7 +1,7 @@
 # VAYU v2 — your phone as an AI agent's computer
 
 Any cloud AI that speaks MCP (Claude, ChatGPT, Claude Code) uses an Android phone the way you do:
-it reads the screen, taps, types and scrolls, with a visible pointer showing every move.
+it reads the screen, taps, types and scrolls, and **Aurora**, a small bot, runs to every button it presses so you see each move.
 
 ```
 Claude / ChatGPT ──HTTPS MCP──▶ relay (Render) ◀──WebSocket── VAYU app on the phone
@@ -24,7 +24,7 @@ Nothing goes through anyone else's server.
 3. **Connect it.** On the phone, open the relay's address (top of its Render page, `https://vayu-relay-….onrender.com`)
    and tap **Connect VAYU to this relay**. Or copy the address and switch back to VAYU: it picks it up from the clipboard.
 4. **Finish setup** in the app: *Accessibility › Installed apps › VAYU › On*, battery optimisation off.
-5. The header turns **Online**. Tap **Copy** under *Your MCP link* and add it to your AI:
+5. The header chip turns **Ready**. Tap **Copy MCP link** on the home screen and add it to your AI:
    - **Claude** (web/app): Settings › Connectors › Add custom connector › paste.
    - **ChatGPT**: Settings › Connectors › Advanced › Developer mode › Create › paste.
    - **Claude Code**: `claude mcp add --transport http vayu <link>`
@@ -97,8 +97,9 @@ Bytes go through the relay, never through the AI's context, so a 100 MB video co
 | `app/` | Android app `com.vayu.agent` (Kotlin, Compose UI) |
 | `app/.../screen/` | Screen → compact text, stable ids, diffs (pure Kotlin, unit-tested) |
 | `app/.../a11y/` | Accessibility service: tree, gestures, settle detection, screenshots, Volume-Down kill |
-| `app/.../overlay/` | Glowing pointer layer and the glass control pill |
-| `app/.../ui/` | The app: liquid-glass Compose UI (`Glass.kt` fakes refraction without blur, which Android 11 lacks) |
+| `app/.../overlay/` | Aurora bot layer (moves by view transforms only; hidden when idle) and the control pill |
+| `app/.../ui/` | The app: Home, Live task, Settings (flat Compose, paper and ink) |
+| `tools/art/aurora.py` | Generates the Aurora bot and icon vectors; edit it, not the XML |
 | `app/.../tools/` | The executor (`ToolRouter.kt`) and one file per group of buttons |
 | `relay/` | Node MCP relay for Render; `relay/shared/tools.json` holds the tool definitions |
 | `relay/scripts/e2e.js` | Calls every button on a live phone through the relay and checks the reply |
