@@ -2,7 +2,7 @@
 """
 Aurora bot art: one set of shapes, written out as Android VectorDrawables (the app) and SVG (previews).
 
-    python3 tools/art/aurora.py            # writes app/src/main/res/drawable/aurora_*.xml
+    python3 tools/art/aurora.py            # writes app/src/main/res/drawable/aurora_*.xml and docs/assets/*.svg
     python3 tools/art/aurora.py --svg DIR  # also writes SVG previews to DIR
 
 Every pose shares the head, so one eyes layer (aurora_eyes) fits all of them: the app blinks and
@@ -162,9 +162,31 @@ def vector(a, size_dp=120, vw=120, vh=120, tx=0, ty=0):
             f'    android:viewportWidth="{vw}" android:viewportHeight="{vh}">\n    {inner}\n</vector>\n')
 
 
-def svg(a, vw=120, vh=120, tx=0, ty=0):
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {vw} {vh}" width="{vw * 3}" height="{vh * 3}">'
-            f'<g transform="translate({tx},{ty})">{"".join(a.svg)}</g></svg>')
+def svg(a, vw=120, vh=120, tx=0, ty=0, scale=1.0, size=None, bg=""):
+    w, h = size or (vw * 3, vh * 3)
+    zoom = f" scale({scale})" if scale != 1.0 else ""
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {vw} {vh}" width="{w}" height="{h}">{bg}'
+            f'<g transform="translate({tx},{ty}){zoom}">{"".join(a.svg)}</g></svg>')
+
+
+def docs_assets():
+    """Art for the README (docs/assets): the face on a sunflower tile, and the three poses on a card."""
+    out = {}
+    lg = Art(); pose_logo(lg)
+    tile = (f'<rect x="5" y="5" width="150" height="150" rx="42" fill="{YELLOW}" stroke="{INK}" stroke-width="5"/>'
+            f'<ellipse cx="80" cy="141" rx="40" ry="5" fill="{INK}" opacity="0.12"/>')
+    # The face spans about x 17..103, y 3..82 in its own units; centre it on the tile at 1.35x.
+    out["aurora-logo"] = svg(lg, 160, 160, tx=80 - 60 * 1.35, ty=86 - 43 * 1.35, scale=1.35, size=(320, 320), bg=tile)
+    # The three poses on a paper card, so the ink outlines also read on GitHub's dark theme.
+    groups = []
+    for i, fn in enumerate((pose_wave, pose_point, pose_work)):
+        a = Art(); fn(a); eyes_layer(a)
+        body = "".join(a.svg).replace('id="c', f'id="p{i}c').replace('url(#c', f'url(#p{i}c')
+        groups.append(f'<g transform="translate({22 + i * 126},14)">{body}</g>')
+    card = f'<rect x="3" y="3" width="414" height="144" rx="30" fill="#FAF7F0" stroke="{INK}" stroke-width="3"/>'
+    out["aurora-lineup"] = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 150" width="840" height="300">'
+                            f'{card}{"".join(groups)}</svg>')
+    return out
 
 
 def launcher_fg():
@@ -210,6 +232,11 @@ def main():
     for name, text in files.items():
         with open(os.path.join(out, name + ".xml"), "w") as f:
             f.write(text)
+    docs = os.path.join(root, "docs", "assets")
+    os.makedirs(docs, exist_ok=True)
+    for name, text in docs_assets().items():
+        with open(os.path.join(docs, name + ".svg"), "w") as f:
+            f.write(text + "\n")
     if svg_dir:
         os.makedirs(svg_dir, exist_ok=True)
         for name, text in previews.items():

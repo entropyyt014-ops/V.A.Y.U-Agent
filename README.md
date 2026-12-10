@@ -1,56 +1,158 @@
-# VAYU v2 — your phone as an AI agent's computer
+<div align="center">
 
-Any cloud AI that speaks MCP (Claude, ChatGPT, Claude Code) uses an Android phone the way you do:
-it reads the screen, taps, types and scrolls, and **Aurora**, a small bot, runs to every button it presses so you see each move.
+<img src="docs/assets/aurora-logo.svg" width="136" alt="Aurora, VAYU's bot">
 
-```
-Claude / ChatGPT ──HTTPS MCP──▶ relay (Render) ◀──WebSocket── VAYU app on the phone
+# VAYU
+
+**Your AI, with hands on your phone.**
+
+Claude, ChatGPT or Claude Code reads your Android screen, then taps, types and scrolls.<br>
+**Aurora**, a small bot, runs to every button it presses, so you see each move.
+
+[![Download APK](https://img.shields.io/github/v/release/entropyyt014-ops/V.A.Y.U-Agent?style=for-the-badge&label=Download%20APK&logo=android&logoColor=white&labelColor=1A1A1A&color=FFD84D)](https://github.com/entropyyt014-ops/V.A.Y.U-Agent/releases/latest/download/vayu.apk)
+&nbsp;
+[![Deploy your relay](https://img.shields.io/badge/Deploy%20your%20relay-Render-1A1A1A?style=for-the-badge&logo=render&logoColor=white)](https://render.com/deploy?repo=https://github.com/entropyyt014-ops/V.A.Y.U-Agent)
+
+![Android 9+](https://img.shields.io/badge/Android-9%2B-1A1A1A?style=flat-square&logo=android&logoColor=FFD84D)
+![MCP](https://img.shields.io/badge/MCP-Claude%20%C2%B7%20ChatGPT%20%C2%B7%20Claude%20Code-1A1A1A?style=flat-square)
+![Tokens](https://img.shields.io/badge/tokens-%E2%88%9269%25%20measured-FFD84D?style=flat-square&labelColor=1A1A1A)
+![License](https://img.shields.io/badge/license-Apache%202.0-1A1A1A?style=flat-square)
+
+</div>
+
+---
+
+## How it works
+
+```mermaid
+flowchart LR
+    AI["🧠 Your AI<br/>Claude · ChatGPT · Claude Code"] -- "MCP over HTTPS" --> R["☁️ Your relay<br/>free on Render"]
+    P["📱 VAYU on your phone"] -- "dials out over WebSocket" --> R
+    classDef sun fill:#FFD84D,stroke:#1A1A1A,stroke-width:2px,color:#1A1A1A
+    classDef paper fill:#FAF7F0,stroke:#1A1A1A,stroke-width:2px,color:#1A1A1A
+    class P sun
+    class AI,R paper
 ```
 
 The phone dials out to the relay, so it needs no public IP and no open port.
-
-## Set up (10 minutes, all free)
-
 Every install is its own: your phone gets a secret link, and the relay runs on **your** Render account.
-Nothing goes through anyone else's server.
 
-1. **Install the APK** from the [latest release](https://github.com/entropyyt014-ops/V.A.Y.U-Agent/releases/latest) (or `./gradlew assembleRelease`).
-   Use the release APK: the debug APK is not compiled ahead of time and its UI runs several times slower.
-2. **Open VAYU › Set up your relay › Deploy.** Render opens. Sign in (GitHub, Google or email; free),
-   tap **Deploy Blueprint**, wait until the service says **Live** (~3 minutes).
-   Same thing from a computer:
+## What you get
 
-   [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/entropyyt014-ops/V.A.Y.U-Agent)
-3. **Connect it.** On the phone, open the relay's address (top of its Render page, `https://vayu-relay-….onrender.com`)
-   and tap **Connect VAYU to this relay**. Or copy the address and switch back to VAYU: it picks it up from the clipboard.
-4. **Finish setup** in the app: *Accessibility › Installed apps › VAYU › On*, battery optimisation off.
-5. The header chip turns **Ready**. Tap **Copy MCP link** on the home screen and add it to your AI:
-   - **Claude** (web/app): Settings › Connectors › Add custom connector › paste.
-   - **ChatGPT**: Settings › Connectors › Advanced › Developer mode › Create › paste.
-   - **Claude Code**: `claude mcp add --transport http vayu <link>`
-6. Ask: *"Open Settings on my phone and turn on dark mode."*
+<table>
+<tr>
+<td width="33%" valign="top">
 
-The link contains the phone's secret key. Anyone with it can use the phone; **New link** in the app rotates it.
-One relay can serve several phones: each has its own link and only sees its own phone.
+**👀 Reads the screen as text**<br>
+One short line per button, like `[12] switch "Dark mode" =off`. A screen costs 70 to 170 tokens; a screenshot costs about 1,400.
+
+</td>
+<td width="33%" valign="top">
+
+**👆 One call, one job**<br>
+Toggles, sliders, apps, messages, calls, files and alarms are single buttons, so the AI makes 1 call where it used to make 5.
+
+</td>
+<td width="33%" valign="top">
+
+**🤖 Aurora shows every move**<br>
+The bot glides to each target and points at it, then disappears when idle so your phone stays fast.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+**💸 Measured, not guessed**<br>
+6 real tasks: 30 → 6 calls, −69% tokens, 232 s → 87 s. Numbers in [`docs/RESULTS.md`](docs/RESULTS.md).
+
+</td>
+<td valign="top">
+
+**✋ You stay in charge**<br>
+Take over, Stop or Kill from the pill, the notification, a Quick Settings tile, or Volume Down ×3.
+
+</td>
+<td valign="top">
+
+**🔁 Routines cost zero tokens**<br>
+Save a sequence once; run it from the AI in one call, or from the app's home screen with no AI at all.
+
+</td>
+</tr>
+</table>
+
+## Meet Aurora
+
+<p align="center">
+<img src="docs/assets/aurora-lineup.svg" width="560" alt="Aurora waving, pointing and working">
+</p>
+
+<p align="center"><sub>Says hi &nbsp;·&nbsp; points at what it taps &nbsp;·&nbsp; works through your task</sub></p>
+
+Aurora is the AI's hand on your screen. It moves with cheap view transforms only (no redrawing), and its
+layer is removed 4.5 s after the last action, so it costs nothing while your AI is quiet.
+The art comes from one script, [`tools/art/aurora.py`](tools/art/aurora.py).
+
+## Set up in 10 minutes (all free)
+
+1. **Install the app.** Tap **Download APK** above and open the file. Android asks you to allow installs from your browser once.
+2. **Deploy your relay.** In VAYU, tap **Set up your relay › Deploy**. Render opens: sign in (GitHub, Google or email),
+   tap **Deploy Blueprint** and wait until it says **Live** (about 3 minutes).
+3. **Connect.** On the phone, open the relay's address (`https://vayu-relay-….onrender.com`) and tap
+   **Connect VAYU to this relay**. Or copy the address and switch back to VAYU: it picks it up from the clipboard.
+4. **Finish setup** in the app: *Accessibility › Installed apps › VAYU › On*, and battery optimisation off.
+5. **Add VAYU to your AI.** When the chip says **Ready**, tap **Copy MCP link** on the home screen:
+
+<details>
+<summary><b>Claude</b> (web and app)</summary>
+
+Settings › Connectors › Add custom connector › paste the link.
+</details>
+
+<details>
+<summary><b>ChatGPT</b></summary>
+
+Settings › Connectors › Advanced › Developer mode › Create › paste the link.
+</details>
+
+<details>
+<summary><b>Claude Code</b></summary>
+
+```bash
+claude mcp add --transport http vayu <link>
+```
+</details>
+
+6. **Try it:** *"Open Settings on my phone and turn on dark mode."*
+
+> [!IMPORTANT]
+> The link contains your phone's secret key. Anyone with it can use the phone. **New link** in the app replaces it.
+> One relay can serve several phones; each has its own link and only sees its own phone.
+
+> [!TIP]
+> Use the release APK. The debug build is not compiled ahead of time and its screens run several times slower.
 
 ## You stay in charge
 
-| Control | Where | Effect |
+| Control | Where | What it does |
 |---|---|---|
-| **✋ Take over** | status pill, app, notification | AI actions pause until you tap **Resume** |
-| **■ STOP** | status pill, app, notification | Cancels the current action; AI actions are refused until **Resume** |
-| **⏻ Kill** | **hold STOP** on the pill, **Quick Settings tile "Kill VAYU"** (tap again to re-arm), app, notification, Volume Down ×3 | Disconnects from the relay and refuses everything until you re-arm in the app |
-| **ask_user** | AI-initiated | The AI hands over for OTPs, CAPTCHAs, payments; you tap **Done** or **Can't** |
+| **✋ Take over** | pill, app, notification | Pauses the AI until you tap **Resume** |
+| **■ STOP** | pill, app, notification | Cancels the current action; the AI is refused until **Resume** |
+| **⏻ Kill** | hold STOP on the pill, Quick Settings tile **Kill VAYU**, app, notification, Volume Down ×3 | Disconnects from the relay and refuses everything until you re-arm it in the app |
+| **🙋 ask_user** | started by the AI | Hands over for OTPs, CAPTCHAs and payments; you tap **Done** or **I can't** |
 
-## Tools (25 buttons)
+## The 25 buttons
 
 Each tool is one thing a person does with their thumb, so the AI presses one button instead of
-composing taps and reading screenshots. The full map, human action → button, is in
-[`docs/ACTIONS.md`](docs/ACTIONS.md).
+composing taps and reading screenshots. The full map is in [`docs/ACTIONS.md`](docs/ACTIONS.md).
 
-| See | Touch | Type | Move around | Phone | People | Flow |
+| 👀 See | 👆 Touch | ⌨️ Type | 🧭 Move around | 📱 Phone | 💬 People | 🔁 Flow |
 |---|---|---|---|---|---|---|
 | `get_screen` `screenshot` `find` | `tap` `long_press` `swipe` `drag` `pinch` `scroll_until` `set_value` | `type_text` `edit` | `press_key` `open_app` `open_link` `apps` | `device` | `notifications` `call` `message` `file` | `wait_for` `run_steps` `routine` `ask_user` |
+
+<details>
+<summary><b>More about the buttons</b></summary>
 
 - `get_screen` is the screen reader: one line per element (`[12] switch "Dark theme" =off`), ids the AI
   acts on, on-device OCR for text that only exists as pixels (`ocr=true`, also automatic when the
@@ -61,14 +163,15 @@ composing taps and reading screenshots. The full map, human action → button, i
 - `routine` saves a sequence of calls on the phone as a new button with `{{params}}`; running it costs one
   call and zero model turns inside.
 - Old names `tap_text` and `list_apps` still work.
+- **Smaller tool list:** add `?tools=core` to the MCP link to expose only the 15 everyday tools
+  (get_screen, screenshot, tap, long_press, swipe, type_text, set_value, press_key, wait_for, open_app,
+  open_link, device, run_steps, ask_user, file). Every tool still works when called by name.
+</details>
 
-**Smaller tool list.** Add `?tools=core` to the MCP link to expose only the 15 everyday tools
-(get_screen, screenshot, tap, long_press, swipe, type_text, set_value, press_key, wait_for, open_app,
-open_link, device, run_steps, ask_user, file). Every tool still works when called by name.
+<details>
+<summary><b>Files between the AI and the phone</b></summary>
 
-### Files between the AI and the phone
-
-Bytes go through the relay, never through the AI's context, so a 100 MB video costs ~40 tokens.
+Bytes go through the relay, never through the AI's context, so a 100 MB video costs about 40 tokens.
 
 - **AI → phone:** `curl -sT clip.mp4 "<relay>/files/<key>?name=clip.mp4"` → url → `file action=send url=…`.
   Small files can go inline: `file action=send name=x.jpg data=<base64>`.
@@ -77,20 +180,25 @@ Bytes go through the relay, never through the AI's context, so a 100 MB video co
 - **Phone → AI:** `file action=get latest=photo|video|screenshot|download` or `path=…` → a download url (1 h);
   `view=true` also shows an image.
 - `file action=list` prints the newest files and the exact upload command for this phone.
-- Needs **Setup › Let VAYU move files** (All files access) in the app. Relay keeps files 1 h, max 500 MB each,
+- Needs **Setup › Let VAYU move files** (All files access) in the app. The relay keeps files 1 h, max 500 MB each,
   only while the phone is connected.
+</details>
 
-### Why it is cheap on tokens
+<details>
+<summary><b>Why it is cheap on tokens</b></summary>
 
-- `get_screen` returns one short line per element, e.g. `[12] switch "Dark mode" =off`, and the AI acts by id.
-- Ids stay stable while an element is on screen.
+- `get_screen` returns one short line per element and the AI acts by id. Ids stay stable while an element is on screen.
 - Every action waits for the UI to settle, then returns **only what changed** (`~ [12] switch "Dark mode" =on`).
-- Screenshots are opt-in and downscaled; OCR (`get_screen ocr=true`) reads text inside images without sending an image.
+- Screenshots are opt-in and downscaled; OCR reads text inside images without sending an image.
 - `run_steps` runs a known sequence in one call and stops at the first failed `expect`.
 - One-call buttons replace multi-turn flows. Each model turn re-reads the whole conversation, so the
-  number of calls, not the size of one reply, drives the bill. Measured numbers: `docs/RESULTS.md`.
+  number of calls, not the size of one reply, drives the bill. Measured numbers: [`docs/RESULTS.md`](docs/RESULTS.md).
+</details>
 
-## Repo layout
+## For developers
+
+<details>
+<summary><b>Repo layout</b></summary>
 
 | Path | What |
 |---|---|
@@ -99,27 +207,44 @@ Bytes go through the relay, never through the AI's context, so a 100 MB video co
 | `app/.../a11y/` | Accessibility service: tree, gestures, settle detection, screenshots, Volume-Down kill |
 | `app/.../overlay/` | Aurora bot layer (moves by view transforms only; hidden when idle) and the control pill |
 | `app/.../ui/` | The app: Home, Live task, Settings (flat Compose, paper and ink) |
-| `tools/art/aurora.py` | Generates the Aurora bot and icon vectors; edit it, not the XML |
 | `app/.../tools/` | The executor (`ToolRouter.kt`) and one file per group of buttons |
+| `tools/art/aurora.py` | Generates the Aurora bot, the app icons and the README art; edit it, not the XML |
 | `relay/` | Node MCP relay for Render; `relay/shared/tools.json` holds the tool definitions |
 | `relay/scripts/e2e.js` | Calls every button on a live phone through the relay and checks the reply |
 | `relay/scripts/measure.js` | Same tasks done with primitives vs buttons: calls, reply size, time, token model |
-| `docs/PLAN.md` | Phase status |
+| `docs/PLAN.md` | Phase status and decisions |
+</details>
 
-## Develop
-
-```bash
-./gradlew :app:testDebugUnitTest :app:assembleRelease
-```
+<details>
+<summary><b>Build and test</b></summary>
 
 ```bash
-node relay/scripts/e2e.js <mcp-link>
+./gradlew :app:testDebugUnitTest :app:assembleRelease   # app
+cd relay && npm ci && npm test                           # relay
+node relay/scripts/e2e.js <mcp-link>                     # every button on a live phone
 ```
 
-```bash
-cd relay && npm ci && npm test
-```
+- The relay deploys to Render from `render.yaml` (the free plan sleeps when idle; the app pings it every 10 minutes).
+  `autoDeployTrigger: off` keeps pushes here from redeploying relays other people deployed with the button.
+- Build an APK with a relay built in: `./gradlew assembleRelease -Pvayu.relayUrl=https://your-relay.onrender.com`.
+- Publishing a GitHub release builds the APK and attaches it as `vayu-<tag>.apk` and `vayu.apk`
+  (the **Download APK** button always points at the newest `vayu.apk`).
+</details>
 
-The relay deploys to Render from `render.yaml` (free plan sleeps when idle; the app pings it every 10 minutes to keep it up).
-`autoDeployTrigger: off` keeps pushes here from redeploying relays that other people deployed with the button.
-Build an APK with a relay built in: `./gradlew assembleRelease -Pvayu.relayUrl=https://your-relay.onrender.com`.
+---
+
+<div align="center">
+
+<img src="docs/assets/aurora-logo.svg" width="56" alt="">
+
+### Developed by Aryan Sharma
+
+[![YouTube](https://img.shields.io/badge/YouTube-FF0000?style=for-the-badge&logo=youtube&logoColor=white)](https://www.youtube.com/@AceBuilds333)
+&nbsp;
+[![Instagram](https://img.shields.io/badge/Instagram-E4405F?style=for-the-badge&logo=instagram&logoColor=white)](https://www.instagram.com/acebuilds777/)
+
+[youtube.com/@AceBuilds333](https://www.youtube.com/@AceBuilds333) &nbsp;·&nbsp; [instagram.com/acebuilds777](https://www.instagram.com/acebuilds777/)
+
+<sub>Apache 2.0 license</sub>
+
+</div>

@@ -29,4 +29,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/release/app-release.apk "vayu-${{ github.event.release.tag_name }}.apk"
-          gh release upload "${{ github.event.release.tag_name }}" "vayu-${{ github.event.release.tag_name }}.apk" --clobber
+          # vayu.apk keeps one name across versions, so the README's button
+          # (releases/latest/download/vayu.apk) always serves the newest build.
+          cp app/build/outputs/apk/release/app-release.apk vayu.apk
+          gh release upload "${{ github.event.release.tag_name }}" "vayu-${{ github.event.release.tag_name }}.apk" vayu.apk --clobber
