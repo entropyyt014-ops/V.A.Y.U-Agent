@@ -73,7 +73,9 @@ internal object Flow {
         }
         val saveAs = a.optString("save_as").trim()
         if (saveAs.isNotEmpty()) save(saveAs, steps, a.optString("description"))
-        val after = tracker.last ?: snap()
+        // A fresh read: the last step's own snapshot can predate a slow screen change (Save closing a form).
+        svc().settle(300, 1500, minMs = 0, since = ToolRouter.actedAt, firstEventMs = 0)
+        val after = snap()
         return Out("✓ $head$n/$n steps" + (if (saveAs.isNotEmpty()) " · saved as routine \"$saveAs\"" else "") + "\n$report" + diffSince(before, after))
     }
 

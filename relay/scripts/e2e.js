@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 'use strict';
 // End-to-end check of the VAYU tools on a live phone (an emulator), through the relay, the way an AI calls them.
-//   node scripts/e2e.js <mcp-link> [name-filter]
+//   VAYU_E2E_CALLS=1 node scripts/e2e.js <mcp-link> [name-filter]   (VAYU_E2E_CALLS=1 only on an emulator:
+//   it sends an SMS and places a call to 5551234)
 // Prints one line per check (PASS/FAIL, ms, reply size) and a summary. The emulator needs the
 // stock AOSP apps (Settings, Contacts, Messaging, Dialer, Clock). Checks run in order and some
 // depend on the screen the previous one left behind.
@@ -231,11 +232,13 @@ check('notifications list', async () => {
   const r = await call('notifications', { action: 'list' });
   return [r.ok, r];
 });
-check('message sms', async () => {
+// These two send a real SMS and place a real call to 5551234: emulator only (VAYU_E2E_CALLS=1).
+const callsOk = process.env.VAYU_E2E_CALLS === '1';
+if (callsOk) check('message sms', async () => {
   const r = await call('message', { app: 'sms', to: '5551234', text: 'hello from vayu e2e' });
   return [has(r, /sent|✓/i), r];
 });
-check('call dial + end', async () => {
+if (callsOk) check('call dial + end', async () => {
   const a = await call('call', { number: '5551234' });
   await call('wait_for', { ms: 2500 });
   const b = await call('call', { action: 'end' });
@@ -260,6 +263,8 @@ check('x: tap double', async () => {
 });
 check('x: swipe to_end in a list', async () => {
   await call('open_app', { name: 'Settings' });
+  // Settings keeps its scroll position between visits: go to the top first.
+  await call('swipe', { direction: 'up', to_end: true });
   const r = await call('swipe', { direction: 'down', to_end: true });
   await call('press_key', { key: 'home' });
   return [has(r, /reached the bottom/), r];
@@ -290,6 +295,26 @@ check('x: file send data + delete', async () => {
   const del = path ? await call('file', { action: 'delete', path }) : { ok: false, text: `no path in: ${s.text}`, ms: 0, chars: 0 };
   return [s.ok && del.ok, del];
 });
+
+// Install + uninstall needs a small throwaway APK (package com.vayu.testapp): VAYU_TEST_APK=/path/to.apk
+if (process.env.VAYU_TEST_APK) {
+  check('x: apps install + uninstall', async () => {
+    const data = require('fs').readFileSync(process.env.VAYU_TEST_APK).toString('base64');
+    const s = await call('file', { action: 'send', data, name: 'vayu-test.apk' });
+    const path = (/saved (.+?\.apk) ·/.exec(s.text) || [])[1];
+    if (!path) return [false, s];
+    let i = await call('apps', { action: 'install', path });
+    if (/Install unknown apps/.test(i.text) && !/installed/.test(i.text)) {
+      // First install: VAYU switches the permission on and Android restarts it. Wait for it, then retry.
+      await new Promise((r) => setTimeout(r, 45000));
+      i = await call('apps', { action: 'install', path });
+    }
+    if (!has(i, /installed/)) return [false, i];
+    const u = await call('apps', { action: 'uninstall', name: 'com.vayu.testapp' });
+    await call('file', { action: 'delete', path });
+    return [has(u, /uninstalled/), u];
+  });
+}
 
 (async () => {
   let pass = 0; let fail = 0; let ms = 0; let chars = 0;

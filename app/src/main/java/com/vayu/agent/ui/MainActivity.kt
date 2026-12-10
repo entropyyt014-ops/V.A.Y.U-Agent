@@ -152,10 +152,10 @@ private val CALL_PERMS = arrayOf(Manifest.permission.CALL_PHONE, Manifest.permis
 
 private data class Access(
     val screen: Boolean, val battery: Boolean, val files: Boolean, val notifications: Boolean,
-    val calls: Boolean, val settings: Boolean, val dnd: Boolean,
+    val calls: Boolean, val settings: Boolean, val dnd: Boolean, val install: Boolean,
 ) {
     val essentials get() = screen && battery
-    val all get() = screen && battery && files && notifications && calls && settings && dnd
+    val all get() = screen && battery && files && notifications && calls && settings && dnd && install
 
     companion object {
         fun of(ctx: Context) = Access(
@@ -166,6 +166,7 @@ private data class Access(
             calls = CALL_PERMS.all { ctx.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED },
             settings = Settings.System.canWrite(ctx),
             dnd = ctx.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted,
+            install = ctx.packageManager.canRequestPackageInstalls(),
         )
     }
 }
@@ -395,6 +396,10 @@ private fun SetupSheet(a: Access, air: AirState) {
         }
         Step(a.dnd, "Silence the ringer", "Do Not Disturb access", air) {
             open(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+        }
+        // Android 11 restarts VAYU the moment this is switched on, so it is best done here, once.
+        Step(a.install, "Install apps your AI sends", "Install unknown apps, for VAYU", air) {
+            open(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$pkg")))
         }
     }
 }

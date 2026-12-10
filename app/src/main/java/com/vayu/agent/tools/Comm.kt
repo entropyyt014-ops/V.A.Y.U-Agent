@@ -297,7 +297,8 @@ internal object Comm {
             val box = boxes.lastOrNull { it.value == "\"\"" && !it.label.lowercase().let { l -> l == "to" || "recipient" in l || "search" in l || "subject" in l } }
             if (box != null) Type.typeText(JSONObject().put("id", box.id).put("text", text))
         }
-        val btn = findSend() ?: throw ToolError("Opened $appName but found no Send button.\n" + (tracker.last ?: snap()).format())
+        // A cold messaging app can take longer than the launch wait on a slow phone: give its Send button 8 s more.
+        val btn = findSend() ?: (if (ToolRouter.waitForAny(listOf("Send"), 8000)) findSend() else null) ?: throw ToolError("Opened $appName but found no Send button.\n" + (tracker.last ?: snap()).format())
         tapTarget(btn, 0, false, "pressed send")
         val end = tracker.last ?: snap()
         return Out("✓ sent via $appName to ${to.ifEmpty { "the open chat" }}: \"${text.take(50)}\"\n" + diffSince(before, end))

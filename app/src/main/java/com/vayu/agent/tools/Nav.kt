@@ -67,6 +67,11 @@ internal object Nav {
             if (!ok) throw ToolError("Key \"$key\" was not accepted here.")
             if (i < times - 1) s.settle(250, 1500, since = actedAt)
         }
+        if (key == "home") homePackage()?.let { home ->
+            // A slow phone can still show the old app a second after the press: wait for the launcher.
+            val t0 = SystemClock.uptimeMillis()
+            while (s.topPackage() != home && SystemClock.uptimeMillis() - t0 < 3000) delay(100)
+        }
         val (after, ms) = settledSnap(300, 4000)
         val what = if (times > 1) "$key ×$times" else key
         return Out("✓ pressed $what · ${ms}ms\n" + diffSince(before, after))
@@ -218,8 +223,12 @@ internal object Nav {
         val t0 = SystemClock.uptimeMillis()
         while (true) {
             val s = snap()
-            // Inputs are skipped: the text the AI just typed must not satisfy its own wait.
-            val present = s.elements.any { it.role != "input" && (it.label.contains(q, true) || (it.value?.contains(q, true) ?: false)) }
+            // An input counts only by its name ("First name"), never by what is typed in it: the text the AI
+            // just typed must not satisfy its own wait.
+            val present = s.elements.any {
+                if (it.role == "input") it.label.contains(q, true) && it.value?.contains(q, true) != true
+                else it.label.contains(q, true) || (it.value?.contains(q, true) ?: false)
+            }
             if (present != gone) {
                 return Out("✓ \"$q\" ${if (gone) "gone" else "visible"} after ${SystemClock.uptimeMillis() - t0}ms\n" + diffSince(before, s))
             }

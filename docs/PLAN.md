@@ -87,4 +87,15 @@ Cloud AI ──HTTPS MCP──> Render relay (public /mcp, bearer token) <──
 - 2026-12-09: **UI v3.** Liquid-glass app (refraction drawn by re-rendering the background magnified inside each
   shape, since Android 11 has no blur), glowing gradient cursor, glass control pill. Release build is R8-shrunk,
   17 MB, not debuggable. Not yet seen on the A30: performance of the glass on a Mali-G71 MP2 is unmeasured.
+- 2026-12-10: **Measured** (`docs/RESULTS.md`, emulator): six tasks, 30 → 6 calls, 9,363 → 989 reply chars;
+  modeled cost −69% uncached, −65% for later tasks in a cached conversation, −36% for the first task (−14% against a
+  lean 15-tool list). get_screen 70–170 tokens vs ~1,420 for one screenshot. Fixed while measuring: tap/type by
+  text now waits up to 3 s for the text (slow pages); `home` waits for the launcher; run_steps re-reads before its
+  final report; install switches on "Install unknown apps" after answering, because Android 11 kills the app when
+  that permission changes (seen in logcat: "Killing com.vayu.agent: REQUEST_INSTALL_PACKAGES changed"); setup
+  screen has a new "Install apps your AI sends" step. Install + uninstall of a test APK verified.
+  Regression runs then found: wait_for could never wait for a form field's name ("First name"), because inputs
+  were skipped entirely (now only their typed text is ignored); a cold Messaging app could miss the launch wait
+  (Send button now gets 8 s more); type_text could report "no visible change" while the text had landed (it now
+  reads the field back).
 - Open: every ✅ in ACTIONS.md is emulator-only; One UI tile names, App info layout and Samsung dialogs need an A30 pass.

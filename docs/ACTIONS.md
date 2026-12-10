@@ -5,7 +5,7 @@ instead of composing taps, reading screenshots or writing code. Status is filled
 (emulator = Android 11 AOSP image; A30 = the real Galaxy A30, One UI, Android 11).
 
 Legend: ✅ verified · 🟡 built, not yet verified on that device · ❌ not possible / not built.
-Emulator checks are scripted in `relay/scripts/e2e.js` (48 checks, run through the relay exactly as an AI
+Emulator checks are scripted in `relay/scripts/e2e.js` (48 checks plus an install + uninstall check given a test APK, run through the relay exactly as an AI
 calls them). Nothing in this table has been run on the A30 since v3 of the tools: every row needs one pass there.
 
 ## See
@@ -79,9 +79,9 @@ calls them). Nothing in this table has been run on the A30 since v3 of the tools
 | What app is open | `apps action=current` | | ✅ emulator |
 | App info | `apps action=info name=` | | ✅ emulator |
 | Force stop / close an app | `apps action=force_stop name=` | App info → Force stop → confirm | ✅ emulator |
-| Uninstall (hold icon → Uninstall) | `apps action=uninstall name=` | System uninstall dialog → confirm → verify gone | 🟡 |
+| Uninstall (hold icon → Uninstall) | `apps action=uninstall name=` | System uninstall dialog → confirm → verify gone | ✅ emulator |
 | Clear cache / clear data | `apps action=clear_cache/clear_data name=` | App info → Storage → button → confirm | ✅ emulator |
-| Install an APK (incl. updating VAYU itself) | `apps action=install path=/url=` | Package installer → Install | 🟡 |
+| Install an APK (incl. updating VAYU itself) | `apps action=install path=/url=` | Package installer → Install; first time switches on "Install unknown apps" (Android 11 restarts VAYU) | ✅ emulator (other apps; self-update untested) |
 
 ## Device
 

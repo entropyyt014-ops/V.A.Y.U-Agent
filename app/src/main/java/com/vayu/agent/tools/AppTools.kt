@@ -202,6 +202,7 @@ internal object AppTools {
         val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         val wasVersion = try { pm.getPackageInfo(target, 0).longVersionCode } catch (_: Exception) { -1L }
+        if (!pm.canRequestPackageInstalls()) return allowInstalls()
         Agent.touch("installing ${f.name}")
         ToolRouter.startAndSettle(intent, "install APKs")
         val t0 = SystemClock.uptimeMillis()
@@ -245,6 +246,20 @@ internal object AppTools {
             }
         }
         throw ToolError("Install did not finish within 90 s.\n" + snap().format())
+    }
+
+    /**
+     * "Install unknown apps" is off for VAYU. Android 11 kills the app the moment it is switched on, which
+     * would cut this call: answer first, then switch it on. VAYU is back online ~10-30 s later.
+     */
+    private suspend fun allowInstalls(): Out {
+        Agent.touch("allowing installs")
+        ToolRouter.startAndSettle(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${app.packageName}")), "Install unknown apps")
+        val sw = snap().elements.firstOrNull { (it.value == "on" || it.value == "off") && (it.label.contains("allow", true) || it.label.contains("source", true)) }
+            ?: throw ToolError("VAYU may not install apps yet, and the switch was not found. Turn on Settings › Apps › Special access › Install unknown apps › VAYU, then call install again.\n" + snap().format())
+        val t = ToolRouter.target(sw.id)
+        work.launch { delay(1500); svc().tapAt(t.x, t.y) }
+        return Out("VAYU is switching on \"Install unknown apps\" for itself. Android restarts VAYU when that happens: the phone is offline for ~10-30 s. Then call apps action=install again with the same path.")
     }
 
     private fun newestApk(): String? {

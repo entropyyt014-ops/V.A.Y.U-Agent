@@ -244,7 +244,6 @@ object ToolRouter {
 
     internal fun diffSince(before: Snapshot?, after: Snapshot) = ScreenTracker.diff(before, after)
 
-    /** Waits for [pkg] to be in front (an app or a system screen we just started). */
     /**
      * Waits until [pkg] is in front (a cheap check, no tree read; slow phones can take seconds to
      * cold-start an app), lets its content settle, then reads the screen once.
@@ -357,7 +356,6 @@ object ToolRouter {
         return Target(l.box.cx, l.box.cy, l.box, l.text, null)
     }
 
-    /** The first visible element whose label is exactly one of [labels] (dialog buttons and such). */
     /**
      * Waits until one of [labels] is on screen (one cheap text query per poll, no tree walk), then
      * lets the screen settle. Slow phones show a page's frame first and fill its list seconds later.
@@ -375,6 +373,7 @@ object ToolRouter {
         return false
     }
 
+    /** The first visible element whose label is exactly one of [labels] (dialog buttons and such). */
     internal fun findAny(labels: List<String>, actionableOnly: Boolean = true): Target? {
         val s = snap()
         for (l in labels) {
@@ -394,8 +393,12 @@ object ToolRouter {
         if (a.has(idKey)) return target(intArg(a, idKey))
         val text = a.optString(textKey).trim()
         if (text.isNotEmpty()) {
-            return findText(text, a.optBoolean("exact"), a.optInt("index", 0))
-                ?: throw ToolError("No \"$text\" on screen (${tracker.last?.info?.app}). Try scroll_until, find, or get_screen.")
+            val exact = a.optBoolean("exact")
+            val index = a.optInt("index", 0)
+            findText(text, exact, index)?.let { return it }
+            // Slow phones draw a page first and fill in its fields a moment later: give the text 3 s to show up.
+            if (waitForAny(listOf(text), 3000)) findText(text, exact, index)?.let { return it }
+            throw ToolError("No \"$text\" on screen (${tracker.last?.info?.app}). Try scroll_until, find, or get_screen.")
         }
         if (a.has(xKey) && a.has(yKey)) return point(a.getInt(xKey), a.getInt(yKey))
         throw ToolError("Give $idKey, $textKey, or $xKey and $yKey.")

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 'use strict';
-// Measures what the one-call buttons save an AI, on a live phone (an emulator), through the relay.
+// Measures what the one-call buttons save an AI, on an emulator, through the relay. Emulator only: it adds a
+// contact, starts a timer and switches DND and dark theme.
 //   node scripts/measure.js <mcp-link> [task-filter]
 // Each task runs twice: "primitive" (only taps, swipes, typing and screen reads, reading element
 // ids from replies the way a model does) and "button" (the composite tools). For each run it prints
@@ -31,6 +32,7 @@ async function call(name, args = {}) {
   const ok = !j.error && !j.result.isError;
   const argChars = JSON.stringify(args).length + name.length;
   if (log) log.push({ name, ok, ms, chars: text.length, argChars });
+  if (log && !ok) console.log(`  ${name} failed: ${text.split('\n').slice(0, 3).join(' | ')}`);
   return { ok, text, ms };
 }
 
@@ -116,34 +118,43 @@ task('Turn on dark theme',
   },
   async () => (await call('device', { action: 'toggle', name: 'dark_mode', value: 'on' })).ok);
 
-const CONTACT = [
+// Each run saves its own name, so the check cannot pass on the other run's contact.
+const contact = (last) => [
   ['tap', { text: 'First name' }], ['type_text', { text: 'Measure' }],
-  ['tap', { text: 'Last name' }], ['type_text', { text: 'Test' }],
+  ['tap', { text: 'Last name' }], ['type_text', { text: last }],
   ['tap', { text: 'Phone' }], ['type_text', { text: '5550100' }],
 ];
+// Checked afterwards, outside the count: the contact list (or its last opened card) shows the name.
+const saved = async (name) => {
+  await quiet('open_app', { name: 'Contacts' });
+  const r = await quiet('wait_for', { text: name, timeout_ms: 15000 });
+  await quiet('press_key', { key: 'home' });
+  return r.ok;
+};
 task('Add a contact',
   async () => {
     await quiet('press_key', { key: 'home' });
-    // Get past the first-run account dialog so both runs see the same form.
+    // Get past the first-run account dialog so both runs see the same form, then start from the list.
     await quiet('open_app', { name: 'Contacts' });
     const t = await quiet('tap', { text: 'Create new contact' });
     if (/CANCEL/.test(t.text)) await quiet('tap', { text: 'CANCEL' });
     await quiet('press_key', { key: 'back', times: 3 });
+    await quiet('apps', { action: 'force_stop', name: 'Contacts' });
     await quiet('press_key', { key: 'home' });
   },
   async () => {
     await call('open_app', { name: 'Contacts' });
     await call('tap', { text: 'Create new contact' });
-    for (const [n, a] of CONTACT) if (!(await call(n, a)).ok) return false;
+    for (const [n, a] of contact('Primitive')) if (!(await call(n, a)).ok) return false;
     const s = await call('tap', { text: 'Save' });
     await call('press_key', { key: 'home' });
-    return s.ok && /Measure Test/.test(s.text);
+    return s.ok && saved('Measure Primitive');
   },
   async () => {
-    const steps = [['open_app', { name: 'Contacts' }], ['tap', { text: 'Create new contact' }], ...CONTACT, ['tap', { text: 'Save' }], ['press_key', { key: 'home' }]]
+    const steps = [['open_app', { name: 'Contacts' }], ['tap', { text: 'Create new contact' }], ...contact('Button'), ['tap', { text: 'Save' }], ['press_key', { key: 'home' }]]
       .map(([tool, args]) => ({ tool, args }));
     const r = await call('run_steps', { steps });
-    return r.ok && /Measure Test/.test(r.text);
+    return r.ok && saved('Measure Button');
   });
 
 // ---------------------------------------------------------------- token model

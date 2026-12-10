@@ -75,7 +75,13 @@ internal object Type {
             if (!s.imeEnter(node)) note = " (no Enter action on this field: tap the send/search button)"
         }
         val (after, ms) = settledSnap()
-        return Out("✓ typed into \"${label.take(30)}\"$note · ${ms}ms\n" + diffSince(before, after))
+        var diff = diffSince(before, after)
+        // A slow app can report its field's new text after the screen read: ask the field itself.
+        if (diff == "no visible change") {
+            val now = try { node.refresh(); currentText(node) } catch (_: Exception) { "" }
+            if (now.isNotEmpty()) diff = "field now =\"${if (node.isPassword) "•••" else now.take(80)}\""
+        }
+        return Out("✓ typed into \"${label.take(30)}\"$note · ${ms}ms\n" + diff)
     }
 
     /** Text in a field, without the hint some apps report as text when empty. */
