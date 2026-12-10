@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -133,8 +134,8 @@ class MainActivity : ComponentActivity() {
     private fun handleLink(i: Intent?) {
         val data = i?.data ?: return
         if (data.scheme != "vayu" || data.host != "relay") return
-        val url = data.getQueryParameter("url")?.trim().orEmpty()
-        if (!url.startsWith("http://") && !url.startsWith("https://")) return
+        val url = RelayAddress.find(data.getQueryParameter("url")) ?: return
+        if (url == Prefs.relayUrl) return // already on it: don't drop a working connection
         Prefs.relayUrl = url
         Relay.restart(this)
         resumeTick++
@@ -189,7 +190,9 @@ private fun reducedMotion(ctx: Context) =
 @Composable
 private fun Home(tick: Int) {
     val ctx = LocalContext.current
-    val conn by Agent.conn.collectAsStateWithLifecycle()
+    val liveConn by Agent.conn.collectAsStateWithLifecycle()
+    // Before the service has started, the socket state says nothing; no saved relay always means "set one up".
+    val conn = if (Prefs.relayUrl.isEmpty()) Conn.NO_RELAY else liveConn
     val detail by Agent.connDetail.collectAsStateWithLifecycle()
     val control by Agent.control.collectAsStateWithLifecycle()
     val status by Agent.status.collectAsStateWithLifecycle()
@@ -223,15 +226,19 @@ private fun Home(tick: Int) {
     Box(Modifier.fillMaxSize().background(Air.Deep).onSizeChanged { air.screen = it.toSize() }) {
         AirBackground(air)
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            // imePadding before the scroll shrinks the viewport, so a focused field scrolls up above the keyboard.
+            Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())
                 .statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Spacer(Modifier.height(10.dp))
             TopBar(conn, control, air)
             Hero(conn, control, status, ask, air)
+            // No relay yet: that is the first thing to do, so it comes before the permissions.
+            val relayFirst = conn == Conn.NO_RELAY
+            if (relayFirst) androidx.compose.runtime.key(tick) { ConnectSheet(conn, detail, air) }
             if (!access.all) SetupSheet(access, air)
-            androidx.compose.runtime.key(tick) { ConnectSheet(conn, detail, air) }
+            if (!relayFirst) androidx.compose.runtime.key(tick) { ConnectSheet(conn, detail, air) }
             PointerSheet(air)
             ActivitySheet(log, air)
             Text(
@@ -299,7 +306,7 @@ private fun Hero(conn: Conn, control: Control, status: String, ask: String?, air
         Control.PAUSED -> "You have the phone." to "Your AI waits until you hand it back."
         Control.HANDOFF -> "Your AI needs you." to (ask ?: "Do the step it asked for, then tap Done.")
         Control.ACTIVE -> if (conn == Conn.ONLINE) "Your AI can use this phone." to "Now: $status"
-        else if (conn == Conn.NO_RELAY) "Set up your relay." to "A free server on your own Render account links your AI to this phone. About 5 minutes, below."
+        else if (conn == Conn.NO_RELAY) "Connect this phone first." to "Your AI needs a relay to reach it: a free server on your own Render account. About 5 minutes, below."
         else "Your AI can't reach this phone." to "Check the relay link below."
     }
     Column(
@@ -316,7 +323,7 @@ private fun Hero(conn: Conn, control: Control, status: String, ask: String?, air
                     Action("I can't", Color.White, air, Modifier.weight(1f)) { Agent.finishHandoff(false) }
                 }
                 Control.PAUSED, Control.STOPPED -> Action("Hand back to AI", Air.Mint, air, Modifier.weight(1f)) { Agent.resume() }
-                Control.ACTIVE -> {
+                Control.ACTIVE -> if (conn != Conn.NO_RELAY) {
                     Action("Take over", Color.White, air, Modifier.weight(1f)) { Agent.takeOver() }
                     Action("Stop", Air.Red, air, Modifier.weight(1f)) { Agent.stop() }
                 }

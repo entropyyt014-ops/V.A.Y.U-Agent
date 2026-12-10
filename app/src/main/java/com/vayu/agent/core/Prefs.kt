@@ -14,7 +14,9 @@ object Prefs {
         // Installs from before public builds used the built-in relay without saving it: keep them on it.
         if (!sp.getString(KEY_DEVICE, null).isNullOrEmpty() && !sp.contains(KEY_RELAY))
             sp.edit().putString(KEY_RELAY, LEGACY_RELAY).apply()
-        if (sp.getString(KEY_DEVICE, null).isNullOrEmpty()) sp.edit().putString(KEY_DEVICE, newKey()).apply()
+        // A new install saves its relay (empty in public builds) with its key, so it never looks like an old one.
+        if (sp.getString(KEY_DEVICE, null).isNullOrEmpty())
+            sp.edit().putString(KEY_DEVICE, newKey()).putString(KEY_RELAY, BuildConfig.DEFAULT_RELAY_URL.trim().trimEnd('/')).commit()
     }
 
     var relayUrl: String
