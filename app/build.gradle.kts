@@ -19,8 +19,8 @@ android {
         applicationId = "com.vayu.agent"
         minSdk = 28
         targetSdk = 35
-        versionCode = 200
-        versionName = "2.0.0"
+        versionCode = 230
+        versionName = "2.3.0"
         buildConfigField("String", "DEFAULT_RELAY_URL", "\"$relayUrl\"")
         buildConfigField("String", "DEPLOY_URL", "\"https://render.com/deploy?repo=$deployRepo\"")
         // Real phones (64/32-bit ARM) and the x86_64 emulator; drops the OCR library's other ABIs.

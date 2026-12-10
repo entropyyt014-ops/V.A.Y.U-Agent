@@ -14,13 +14,13 @@ The phone dials out to the relay, so it needs no public IP and no open port.
 Every install is its own: your phone gets a secret link, and the relay runs on **your** Render account.
 Nothing goes through anyone else's server.
 
-1. **Install the APK** from the latest release (or `./gradlew assembleRelease`).
+1. **Install the APK** from the [latest release](https://github.com/entropyyt014-ops/V.A.Y.U-Agent/releases/latest) (or `./gradlew assembleRelease`).
    Use the release APK: the debug APK is not compiled ahead of time and its UI runs several times slower.
 2. **Open VAYU › Set up your relay › Deploy.** Render opens. Sign in (GitHub, Google or email; free),
    tap **Deploy Blueprint**, wait until the service says **Live** (~3 minutes).
    Same thing from a computer:
 
-   [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/entropyyt014-ops/V.A.Y.U-Agent/tree/claude/sweet-sagan-3uaz3o)
+   [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/entropyyt014-ops/V.A.Y.U-Agent)
 3. **Connect it.** On the phone, open the relay's address (top of its Render page, `https://vayu-relay-….onrender.com`)
    and tap **Connect VAYU to this relay**. Or copy the address and switch back to VAYU: it picks it up from the clipboard.
 4. **Finish setup** in the app: *Accessibility › Installed apps › VAYU › On*, battery optimisation off.

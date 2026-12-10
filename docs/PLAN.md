@@ -115,4 +115,5 @@ Cloud AI ──HTTPS MCP──> Render relay (public /mcp, bearer token) <──
   Installs that used the old built-in relay keep it (A30 self-updated: same relay, same key, online).
   `render.yaml` has `autoDeployTrigger: off` so pushes here do not redeploy other people's relays.
   Not automatable further: deploying needs the user's own Render sign-in.
+- 2026-12-10: **v2 merged into `main` and released as v2.3.0** (Aryan's go-ahead). The Deploy button now deploys `main`.
 - Open: ACTIONS.md rows not listed in the A30 pass above are still emulator-only; One UI tile names, App info layout and Samsung dialogs need an A30 pass.
