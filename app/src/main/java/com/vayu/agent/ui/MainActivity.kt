@@ -94,7 +94,9 @@ import com.vayu.agent.core.Control
 import com.vayu.agent.core.LogEntry
 import com.vayu.agent.core.NotifListener
 import com.vayu.agent.core.Prefs
+import com.vayu.agent.BuildConfig
 import com.vayu.agent.net.Relay
+import com.vayu.agent.net.RelayAddress
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -297,6 +299,7 @@ private fun Hero(conn: Conn, control: Control, status: String, ask: String?, air
         Control.PAUSED -> "You have the phone." to "Your AI waits until you hand it back."
         Control.HANDOFF -> "Your AI needs you." to (ask ?: "Do the step it asked for, then tap Done.")
         Control.ACTIVE -> if (conn == Conn.ONLINE) "Your AI can use this phone." to "Now: $status"
+        else if (conn == Conn.NO_RELAY) "Set up your relay." to "A free server on your own Render account links your AI to this phone. About 5 minutes, below."
         else "Your AI can't reach this phone." to "Check the relay link below."
     }
     Column(
@@ -409,7 +412,7 @@ private fun SetupSheet(a: Access, air: AirState) {
 }
 
 @Composable
-private fun Step(done: Boolean, title: String, hint: String, air: AirState, onClick: () -> Unit) {
+private fun Step(done: Boolean, title: String, hint: String, air: AirState, button: String = "Allow", onClick: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier.size(24.dp).clip(CircleShape)
@@ -425,7 +428,7 @@ private fun Step(done: Boolean, title: String, hint: String, air: AirState, onCl
         if (!done) {
             Spacer(Modifier.width(8.dp))
             GlassButton(air, tint = Air.Cyan, tintAlpha = 0.22f, onClick = onClick) {
-                Text("Allow", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(button, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -438,6 +441,11 @@ private fun ConnectSheet(conn: Conn, detail: String, air: AirState) {
     var url by remember { mutableStateOf(Prefs.mcpUrl) }
     var copied by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    var hasRelay by remember { mutableStateOf(Prefs.relayUrl.isNotEmpty()) }
+    if (!hasRelay) {
+        Sheet("Set up your relay", air) { RelaySetup(air) { relay = Prefs.relayUrl; url = Prefs.mcpUrl; hasRelay = true } }
+        return
+    }
     Sheet("Connect your AI", air) {
         Text("Relay server", color = Air.Mist, fontSize = 13.sp)
         OutlinedTextField(
@@ -494,6 +502,74 @@ private fun ConnectSheet(conn: Conn, detail: String, air: AirState) {
         )
     }
 }
+
+/**
+ * First run of a public build: no relay yet. The user deploys one to their own Render account
+ * with the Deploy button, then hands its address back by tapping Connect on the relay's page,
+ * copying it (picked up when VAYU comes back to the front), or pasting it.
+ */
+@Composable
+private fun RelaySetup(air: AirState, onConnected: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var address by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    fun connect(raw: String) {
+        if (busy) return
+        busy = true
+        note = "Checking the relay… a sleeping free relay takes up to a minute to wake."
+        scope.launch {
+            val (ok, why) = Relay.probe(raw)
+            busy = false
+            if (ok != null) {
+                Prefs.relayUrl = ok
+                Relay.restart(ctx)
+                note = ""
+                onConnected()
+            } else note = why
+        }
+    }
+    // Back from Render with the relay's address copied: pick it up without a paste.
+    LaunchedEffect(Unit) {
+        delay(500) // Android only lets the app read the clipboard once its window has focus
+        val found = RelayAddress.find(clipboardText(ctx))
+        if (found != null && RelayAddress.isRender(found)) { address = found; connect(found) }
+    }
+    Text(
+        "Your AI reaches this phone through a small relay server. It runs free on your own Render account, so only you use it.",
+        color = Air.Mist, fontSize = 13.sp, lineHeight = 18.sp,
+    )
+    Step(false, "1. Deploy the relay", "Sign in to Render (free: GitHub, Google or email), tap Deploy Blueprint, and wait until it says Live, about 3 minutes.", air, button = "Deploy") {
+        try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.DEPLOY_URL))) } catch (_: Exception) { }
+    }
+    Step(false, "2. Connect it", "On the relay's Render page, open its address (it ends in onrender.com) and tap Connect VAYU. Or copy the address and come back.", air, button = "Paste") {
+        val found = RelayAddress.find(clipboardText(ctx))
+        if (found != null) { address = found; connect(found) } else note = "Nothing to paste: copy the relay's address first."
+    }
+    OutlinedTextField(
+        value = address, onValueChange = { address = it }, singleLine = true,
+        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Relay address" },
+        placeholder = { Text("https://vayu-relay-xxxx.onrender.com", color = Air.Mist.copy(alpha = 0.6f)) },
+        shape = RoundedCornerShape(16.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedTextColor = Air.Ink, unfocusedTextColor = Air.Ink, cursorColor = Air.Cyan,
+            focusedBorderColor = Air.Cyan.copy(alpha = 0.8f), unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
+            focusedContainerColor = Color.Black.copy(alpha = 0.18f), unfocusedContainerColor = Color.Black.copy(alpha = 0.12f),
+        ),
+    )
+    if (address.isNotBlank()) {
+        GlassButton(air, tint = Air.Cyan, tintAlpha = 0.25f, onClick = { connect(address) }) {
+            Text(if (busy) "Checking…" else "Connect", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+        }
+    }
+    if (note.isNotEmpty()) Text(note, color = if (busy) Air.Mist else Air.Amber, fontSize = 12.sp, lineHeight = 17.sp)
+}
+
+private fun clipboardText(ctx: Context): String? = try {
+    ctx.getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }
+        ?.getItemAt(0)?.coerceToText(ctx)?.toString()
+} catch (_: Exception) { null }
 
 @Composable
 private fun PointerSheet(air: AirState) {

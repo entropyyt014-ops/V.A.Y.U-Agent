@@ -7,3 +7,5 @@ services:
     startCommand: node server.js
     healthCheckPath: /health
     plan: free
+    # Deployed by others through the Deploy to Render button: pushes here must not redeploy their relays.
+    autoDeployTrigger: off

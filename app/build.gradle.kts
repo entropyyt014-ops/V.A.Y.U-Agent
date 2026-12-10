@@ -6,7 +6,10 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// Empty for public builds: each user deploys their own relay from the app.
 val relayUrl: String = (providers.gradleProperty("vayu.relayUrl").orNull ?: "").trim()
+val deployRepo: String = (providers.gradleProperty("vayu.deployRepo").orNull
+    ?: "https://github.com/entropyyt014-ops/V.A.Y.U-Agent").trim()
 
 android {
     namespace = "com.vayu.agent"
@@ -19,6 +22,7 @@ android {
         versionCode = 200
         versionName = "2.0.0"
         buildConfigField("String", "DEFAULT_RELAY_URL", "\"$relayUrl\"")
+        buildConfigField("String", "DEPLOY_URL", "\"https://render.com/deploy?repo=$deployRepo\"")
         // Real phones (64/32-bit ARM) and the x86_64 emulator; drops the OCR library's other ABIs.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }

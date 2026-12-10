@@ -279,6 +279,27 @@ function keyFromRequest(req, url) {
   return null;
 }
 
+/** Opened in the phone's browser after deploying: one tap hands this relay's address to the VAYU app. */
+function sendConnectPage(req, res) {
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+  if (!/^[A-Za-z0-9.-]+(:\d+)?$/.test(host)) return sendJson(res, 400, { error: 'bad host' });
+  const proto = String(req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim() === 'https' ? 'https' : 'http';
+  const origin = `${proto}://${host}`;
+  const link = `vayu://relay?url=${encodeURIComponent(origin)}`;
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>VAYU relay</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0d1024;color:#eef1ff;font:16px/1.5 system-ui,sans-serif}
+main{max-width:22rem;padding:2rem}h1{font-weight:300;font-size:1.8rem;margin:0 0 .5rem}p{color:#a9b0d6}
+a.go{display:block;margin:1.5rem 0 1rem;padding:1rem;border-radius:1rem;background:#5be3ff;color:#0d1024;text-align:center;font-weight:600;text-decoration:none}
+code{word-break:break-all;color:#eef1ff}</style></head><body><main>
+<h1>Your relay is live.</h1><p>Open this page on the phone that has VAYU installed, then tap the button.</p>
+<a class="go" href="${link}">Connect VAYU to this relay</a>
+<p>Button does nothing? Copy this address and open VAYU: it picks it up from the clipboard.</p><p><code>${origin}</code></p>
+</main></body></html>`;
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(html);
+}
+
 async function onHttp(req, res) {
   const url = new URL(req.url, 'http://relay');
   if (req.method === 'OPTIONS') {
@@ -289,6 +310,7 @@ async function onHttp(req, res) {
     });
     return res.end();
   }
+  if (url.pathname === '/' && /text\/html/.test(req.headers.accept || '')) return sendConnectPage(req, res);
   if (url.pathname === '/' || url.pathname === '/health') {
     return sendJson(res, 200, { ok: true, name: 'vayu-relay', version: VERSION, phones: phones.size });
   }

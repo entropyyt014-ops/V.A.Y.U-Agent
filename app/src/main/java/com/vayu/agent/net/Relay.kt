@@ -18,6 +18,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -66,6 +67,24 @@ object Relay {
         ws = null
         Agent.conn.value = Conn.OFF
         Agent.connDetail.value = "Disconnected"
+    }
+
+    /**
+     * Checks that [raw] (anything the user pasted) reaches a VAYU relay. Returns its address, or null and why not.
+     * A free Render service that has slept takes up to a minute to answer, hence the long timeout.
+     */
+    suspend fun probe(raw: String): Pair<String?, String> = withContext(Dispatchers.IO) {
+        val url = RelayAddress.find(raw) ?: return@withContext null to "That isn't a web address. Copy the one ending in onrender.com."
+        try {
+            http.newBuilder().callTimeout(75, TimeUnit.SECONDS).readTimeout(75, TimeUnit.SECONDS).pingInterval(0, TimeUnit.SECONDS).build()
+                .newCall(Request.Builder().url("$url/health").build()).execute().use { r ->
+                    val name = runCatching { JSONObject(r.body?.string().orEmpty()).optString("name") }.getOrDefault("")
+                    if (r.isSuccessful && name == "vayu-relay") url to "ok"
+                    else null to "$url answers, but it isn't a VAYU relay (HTTP ${r.code}). Still deploying? Wait until Render says Live."
+                }
+        } catch (e: Exception) {
+            null to "No answer from $url. If Render still shows Deploying, wait until it says Live and try again."
+        }
     }
 
     fun restart(ctx: Context) {

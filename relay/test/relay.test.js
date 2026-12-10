@@ -151,3 +151,14 @@ test('upload, download, and inline base64 send become phone-fetchable urls', asy
   assert.match(init.json.result.instructions, new RegExp(`curl -sT FILE "${base}/files/${KEY}\\?name=NAME"`));
   ws.close();
 });
+
+test('root page in a browser links the phone app to this relay', async () => {
+  const res = await fetch(`${base}/`, { headers: { Accept: 'text/html', 'X-Forwarded-Proto': 'https', 'X-Forwarded-Host': 'my-relay.onrender.com' } });
+  assert.equal(res.status, 200);
+  const html = await res.text();
+  assert.match(html, /href="vayu:\/\/relay\?url=https%3A%2F%2Fmy-relay\.onrender\.com"/);
+  const json = await (await fetch(`${base}/`)).json();
+  assert.equal(json.name, 'vayu-relay');
+  const bad = await fetch(`${base}/`, { headers: { Accept: 'text/html', 'X-Forwarded-Host': 'evil"><script>' } });
+  assert.equal(bad.status, 400);
+});

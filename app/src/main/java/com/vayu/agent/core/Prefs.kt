@@ -11,6 +11,9 @@ object Prefs {
 
     fun init(ctx: Context) {
         sp = ctx.getSharedPreferences("vayu", Context.MODE_PRIVATE)
+        // Installs from before public builds used the built-in relay without saving it: keep them on it.
+        if (!sp.getString(KEY_DEVICE, null).isNullOrEmpty() && !sp.contains(KEY_RELAY))
+            sp.edit().putString(KEY_RELAY, LEGACY_RELAY).apply()
         if (sp.getString(KEY_DEVICE, null).isNullOrEmpty()) sp.edit().putString(KEY_DEVICE, newKey()).apply()
     }
 
@@ -58,6 +61,7 @@ object Prefs {
         return Base64.encodeToString(b, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
     }
 
+    private const val LEGACY_RELAY = "https://vayu-relay.onrender.com"
     private const val KEY_RELAY = "relay_url"
     private const val KEY_DEVICE = "device_key"
 }
