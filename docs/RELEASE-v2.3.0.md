@@ -18,7 +18,7 @@ Each install has its own secret link, and the relay runs on your own Render acco
 ## What's in it
 
 - **One-call actions:** switches, sliders and dropdowns, device toggles, apps, notifications, messages, calls, files, routines, plus `run_steps` to chain several steps in one call.
-- **Measured** on 6 tasks: 30 → 6 calls, 9,363 → 989 reply characters, 232 s → 87 s. See [docs/RESULTS.md](docs/RESULTS.md).
+- **Measured** on 6 tasks: 30 → 6 calls, 9,363 → 989 reply characters, 232 s → 87 s. See [docs/RESULTS.md](https://github.com/entropyyt014-ops/V.A.Y.U-Agent/blob/main/docs/RESULTS.md).
 - **Screen as text:** one screen costs 70–170 tokens. A screenshot costs about 1,420.
 - **Liquid-glass app**, a glowing AI pointer and a floating control pill.
 - **Kill switch:** hold STOP on the pill, the Quick Settings tile, the notification, or press Volume Down three times.
