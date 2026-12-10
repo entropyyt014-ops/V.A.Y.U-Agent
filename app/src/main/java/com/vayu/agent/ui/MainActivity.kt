@@ -1,5 +1,9 @@
 package com.vayu.agent.ui
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -315,7 +319,7 @@ private fun Hero(conn: Conn, control: Control, status: String, ask: String?, air
                 }
             }
             if (control != Control.KILLED) {
-                GlassButton(air, Modifier.size(50.dp), tint = Air.Red, tintAlpha = 0.5f, onClick = { Agent.kill(ctx) }) {
+                GlassButton(air, Modifier.size(50.dp).semantics { contentDescription = "Kill VAYU" }, tint = Air.Red, tintAlpha = 0.5f, onClick = { Agent.kill(ctx) }) {
                     PowerIcon(Color.White)
                 }
             }
@@ -438,8 +442,9 @@ private fun ConnectSheet(conn: Conn, detail: String, air: AirState) {
         Text("Relay server", color = Air.Mist, fontSize = 13.sp)
         OutlinedTextField(
             value = relay, onValueChange = { relay = it }, singleLine = true,
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Relay server" },
             placeholder = { Text("https://your-relay.onrender.com", color = Air.Mist.copy(alpha = 0.6f)) },
-            modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(16.dp),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedTextColor = Air.Ink, unfocusedTextColor = Air.Ink, cursorColor = Air.Cyan,
                 focusedBorderColor = Air.Cyan.copy(alpha = 0.8f), unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
@@ -519,13 +524,17 @@ private fun PointerSheet(air: AirState) {
 
 @Composable
 private fun Toggle(title: String, hint: String, value: Boolean, onChange: (Boolean) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    // The whole row is the switch, so screen readers (and VAYU itself) read "title · hint  on".
+    Row(
+        Modifier.toggleable(value = value, role = Role.Switch, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Column(Modifier.weight(1f)) {
             Text(title, color = Air.Ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
             Text(hint, color = Air.Mist, fontSize = 12.sp, lineHeight = 16.sp)
         }
         Switch(
-            checked = value, onCheckedChange = onChange,
+            checked = value, onCheckedChange = null,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.White, checkedTrackColor = Air.Cyan.copy(alpha = 0.55f), checkedBorderColor = Color.White.copy(alpha = 0.35f),
                 uncheckedThumbColor = Air.Mist, uncheckedTrackColor = Color.White.copy(alpha = 0.08f), uncheckedBorderColor = Color.White.copy(alpha = 0.25f),

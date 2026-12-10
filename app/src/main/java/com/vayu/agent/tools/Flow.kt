@@ -24,6 +24,7 @@ import java.io.File
 internal object Flow {
     private var file: File? = null
     private var routines = JSONObject()
+    private val READS = setOf("find", "get_screen")
     private val PARAM = Regex("\\{\\{\\s*(\\w+)\\s*\\}\\}")
 
     fun load(ctx: Context) {
@@ -66,7 +67,12 @@ internal object Flow {
                         return Out("✗ ${head}step ${i + 1}/$n $tool ok but expected \"$expect\" is not on screen.\n" + report + "now:\n" + (tracker.last?.format() ?: ""), true)
                     }
                 }
-                report.append("✓ ${i + 1}. ").append(r.text.lineSequence().first().removePrefix("✓ ")).append('\n')
+                // Reads (clipboard, find, notifications list...) keep their answer; actions keep one line.
+                val shown = if (tool in READS || (tool == "edit" && args.optString("action") == "get_clipboard") ||
+                    (tool == "notifications" && args.optString("action", "list") == "list") ||
+                    (tool == "apps" && args.optString("action") in setOf("list", "current", "recent", "info"))
+                ) r.text.take(600).trimEnd() else r.text.lineSequence().first()
+                report.append("✓ ${i + 1}. ").append(shown.removePrefix("✓ ")).append('\n')
             }
         } finally {
             Agent.step.value = 0 to 0

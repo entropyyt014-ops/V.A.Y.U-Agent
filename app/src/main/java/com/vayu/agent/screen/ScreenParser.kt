@@ -26,7 +26,23 @@ object ScreenParser {
     fun parse(root: UiNode, screen: Box): List<Element> {
         val out = ArrayList<Element>()
         visit(root, screen, out, web = false)
-        return mergeParagraphs(mergeRuns(dedupe(out)))
+        return nameSliders(mergeParagraphs(mergeRuns(dedupe(out))))
+    }
+
+    /**
+     * Sliders often carry only their raw value ("133" on Samsung's brightness bar) or nothing:
+     * name them after the text line right above them ("Brightness").
+     */
+    private fun nameSliders(list: List<Element>): List<Element> {
+        if (list.none { it.role == "slider" }) return list
+        return list.mapIndexed { i, e ->
+            if (e.role != "slider" || (e.label.isNotBlank() && e.label.trimEnd('%').toFloatOrNull() == null)) return@mapIndexed e
+            val above = (i - 1 downTo maxOf(0, i - 3)).asSequence().map { list[it] }.firstOrNull { p ->
+                // Starts above the slider (a settings row can wrap its slider, so its bottom may be below).
+                p.role != "slider" && p.label.isNotBlank() && p.box.t < e.box.t && e.box.t - p.box.t <= maxOf(e.box.h, 48) * 4
+            } ?: return@mapIndexed e
+            e.copy(label = above.label.substringBefore(" · ")).also { it.id = e.id; it.key = e.key }
+        }
     }
 
     /**

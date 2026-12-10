@@ -233,6 +233,17 @@ object ToolRouter {
                 s = snap()
             }
         }
+        // A spinner just appeared (search results, a page loading): give it up to 3 s to finish.
+        if (s.elements.any { it.role == "progress" && it.label == "loading" } &&
+            before?.elements?.none { it.role == "progress" && it.label == "loading" } != false
+        ) {
+            val t1 = SystemClock.uptimeMillis()
+            while (SystemClock.uptimeMillis() - t1 < 3000 && s.elements.any { it.role == "progress" && it.label == "loading" }) {
+                svc().settle(250, 800, minMs = 0, since = 0)
+                s = snap()
+            }
+            ms += SystemClock.uptimeMillis() - t1
+        }
         // No window at all yet (app still drawing): poll briefly instead of reporting an empty screen.
         val t0 = SystemClock.uptimeMillis()
         while (s.elements.isEmpty() && SystemClock.uptimeMillis() - t0 < 4000) {

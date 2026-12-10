@@ -98,4 +98,14 @@ Cloud AI ──HTTPS MCP──> Render relay (public /mcp, bearer token) <──
   were skipped entirely (now only their typed text is ignored); a cold Messaging app could miss the launch wait
   (Send button now gets 8 s more); type_text could report "no visible change" while the text had landed (it now
   reads the field back).
-- Open: every ✅ in ACTIONS.md is emulator-only; One UI tile names, App info layout and Samsung dialogs need an A30 pass.
+- 2026-12-10: **A30 pass (release build, real phone, production relay).** Worked first time: device status;
+  toggles DND, torch, rotation, dark mode (each ~1 s); timer + cancelling it from its notification button;
+  set_value on a switch and a slider; force stop, clear cache and info on Samsung's App info; Settings search
+  typing + wait_for; edit select/cut/paste/backspace/clipboard; scroll_until; install + uninstall of a test APK;
+  file delete; **VAYU updating itself** over the relay (twice; same key, back online in ~18 s). Most calls take
+  1-2 s end to end. Defects found and fixed: One UI radio lists (Screen timeout) expose no option text, so
+  set_value could not pick "5 minutes" (now falls back to OCR); Samsung's brightness slider read as "133"
+  (sliders are now named after the line above: "Brightness"); open_app refused VAYU itself; run_steps cut the
+  answer of read steps (clipboard text); type_text returned while search results were still loading (a new
+  spinner now gets 3 s); torch state showed "?"; VAYU's own kill button, switches and relay field had no labels.
+- Open: ACTIONS.md rows not listed in the A30 pass above are still emulator-only; One UI tile names, App info layout and Samsung dialogs need an A30 pass.

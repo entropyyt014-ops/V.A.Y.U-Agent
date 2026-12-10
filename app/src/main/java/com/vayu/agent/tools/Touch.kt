@@ -290,7 +290,9 @@ internal object Touch {
         if (shown.any { it.equals(value, true) }) return Out("✓ \"${el.label.take(50)}\" already $value (no tap)")
         val before = tracker.last
         tapTarget(t, 0, false, "opened")
+        // One UI radio lists (Screen timeout) carry no option text in the tree: read the pixels then.
         val opt = findText(value, exact = true, ocr = false) ?: findText(value, exact = false, ocr = false)
+            ?: findText(value, exact = false, ocr = true)
             ?: throw ToolError("Opened \"${el.label.take(40)}\" but there is no option \"$value\".\n" + diffSince(before, tracker.last ?: snap()))
         tapTarget(opt, 0, false, "chose")
         val after = tracker.last ?: snap()

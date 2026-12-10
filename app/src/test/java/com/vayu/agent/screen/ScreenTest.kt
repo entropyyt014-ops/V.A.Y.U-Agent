@@ -152,6 +152,19 @@ class ScreenTest {
         assertEquals("loading", els.last().label)
     }
 
+    @Test fun sliderShowingOnlyItsValueIsNamedAfterTheLineAbove() {
+        // Samsung's brightness bar: the item "Brightness", then a SeekBar whose description is "133".
+        val els = ScreenParser.parse(root(
+            UiNode(cls = "android.widget.TextView", text = "Dark mode settings", bounds = Box(40, 700, 600, 780)),
+            // One UI: the "Brightness" row wraps its slider, so the row ends below the bar's middle.
+            UiNode(cls = "android.widget.LinearLayout", clickable = true, bounds = Box(0, 880, 1080, 1100), children = listOf(
+                UiNode(cls = "android.widget.TextView", text = "Brightness", bounds = Box(40, 900, 600, 960)))),
+            UiNode(cls = "android.widget.SeekBar", desc = "133", scrollable = true, rangeMin = 0f, rangeMax = 255f,
+                rangeCur = 133f, canSetProgress = true, bounds = Box(40, 980, 1040, 1060)),
+        ), screen)
+        assertEquals("Brightness", els.single { it.role == "slider" }.label)
+    }
+
     @Test fun stateDescriptionBecomesValue() {
         val els = ScreenParser.parse(root(
             UiNode(cls = "android.widget.LinearLayout", desc = "Location", stateDesc = "Off", clickable = true, bounds = Box(0, 300, 300, 500)),

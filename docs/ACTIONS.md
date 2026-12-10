@@ -6,7 +6,7 @@ instead of composing taps, reading screenshots or writing code. Status is filled
 
 Legend: ✅ verified · 🟡 built, not yet verified on that device · ❌ not possible / not built.
 Emulator checks are scripted in `relay/scripts/e2e.js` (48 checks plus an install + uninstall check given a test APK, run through the relay exactly as an AI
-calls them). Nothing in this table has been run on the A30 since v3 of the tools: every row needs one pass there.
+calls them). The 2026-12-10 A30 pass (`docs/PLAN.md` log) covered toggles, timer, notification buttons, set_value, App info actions, install/uninstall, self-update, typing and editing; other rows are emulator-only.
 
 ## See
 

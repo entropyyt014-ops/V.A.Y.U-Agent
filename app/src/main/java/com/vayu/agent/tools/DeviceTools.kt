@@ -101,7 +101,11 @@ internal object DeviceTools {
 
     // ---------------------------------------------------------------- status
 
-    private fun status(): Out {
+    private suspend fun status(): Out {
+        // The torch callback reports the current state right after it is registered.
+        if (torchOn == null) {
+            try { watchTorch(app.getSystemService(CameraManager::class.java)); delay(150) } catch (_: Exception) { }
+        }
         val cr = app.contentResolver
         val bm = app.getSystemService(BatteryManager::class.java)
         val am = app.getSystemService(AudioManager::class.java)

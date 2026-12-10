@@ -22,7 +22,6 @@ object Apps {
         @Suppress("DEPRECATION")
         return pm.queryIntentActivities(intent, 0)
             .map { App(it.loadLabel(pm).toString(), it.activityInfo.packageName) }
-            .filter { it.pkg != ctx.packageName }
             .distinctBy { it.pkg }
             .sortedBy { it.label.lowercase() }
     }
