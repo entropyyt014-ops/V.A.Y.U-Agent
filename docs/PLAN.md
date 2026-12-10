@@ -108,4 +108,11 @@ Cloud AI ──HTTPS MCP──> Render relay (public /mcp, bearer token) <──
   (sliders are now named after the line above: "Brightness"); open_app refused VAYU itself; run_steps cut the
   answer of read steps (clipboard text); type_text returned while search results were still loading (a new
   spinner now gets 3 s); torch state showed "?"; VAYU's own kill button, switches and relay field had no labels.
+- 2026-12-10: **Public builds bring their own relay.** The APK has no built-in relay; a fresh install shows
+  "Set up your relay": Deploy (Render Deploy button, repo + branch from `vayu.deployRepo`), then Connect by tapping
+  *Connect VAYU* on the relay's own page (`vayu://relay?url=…`), copying its address (read from the clipboard when
+  VAYU returns to the front) or pasting it; the address is checked against `/health` before it is saved.
+  Installs that used the old built-in relay keep it (A30 self-updated: same relay, same key, online).
+  `render.yaml` has `autoDeployTrigger: off` so pushes here do not redeploy other people's relays.
+  Not automatable further: deploying needs the user's own Render sign-in.
 - Open: ACTIONS.md rows not listed in the A30 pass above are still emulator-only; One UI tile names, App info layout and Samsung dialogs need an A30 pass.

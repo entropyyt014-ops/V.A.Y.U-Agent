@@ -9,21 +9,29 @@ Claude / ChatGPT ──HTTPS MCP──▶ relay (Render) ◀──WebSocket─�
 
 The phone dials out to the relay, so it needs no public IP and no open port.
 
-## Set up (5 minutes)
+## Set up (10 minutes, all free)
 
-1. **Install the APK.** Download `vayu-apk` from the latest GitHub Actions run (or `./gradlew assembleRelease`).
-   The release APK is the fast one: the debug APK is not compiled ahead of time and its UI runs several times slower.
-2. **Open VAYU** and follow the setup card:
-   - turn on *Accessibility › Installed apps › VAYU agent*;
-   - allow it to ignore battery optimisation.
-3. The header turns **Online**. Tap **Copy** under *Paste this MCP link into your AI*.
-4. Add the link to your AI:
+Every install is its own: your phone gets a secret link, and the relay runs on **your** Render account.
+Nothing goes through anyone else's server.
+
+1. **Install the APK** from the latest release (or `./gradlew assembleRelease`).
+   Use the release APK: the debug APK is not compiled ahead of time and its UI runs several times slower.
+2. **Open VAYU › Set up your relay › Deploy.** Render opens. Sign in (GitHub, Google or email; free),
+   tap **Deploy Blueprint**, wait until the service says **Live** (~3 minutes).
+   Same thing from a computer:
+
+   [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/entropyyt014-ops/V.A.Y.U-Agent/tree/claude/sweet-sagan-3uaz3o)
+3. **Connect it.** On the phone, open the relay's address (top of its Render page, `https://vayu-relay-….onrender.com`)
+   and tap **Connect VAYU to this relay**. Or copy the address and switch back to VAYU: it picks it up from the clipboard.
+4. **Finish setup** in the app: *Accessibility › Installed apps › VAYU › On*, battery optimisation off.
+5. The header turns **Online**. Tap **Copy** under *Your MCP link* and add it to your AI:
    - **Claude** (web/app): Settings › Connectors › Add custom connector › paste.
    - **ChatGPT**: Settings › Connectors › Advanced › Developer mode › Create › paste.
    - **Claude Code**: `claude mcp add --transport http vayu <link>`
-5. Ask: *"Open Settings on my phone and turn on dark mode."*
+6. Ask: *"Open Settings on my phone and turn on dark mode."*
 
 The link contains the phone's secret key. Anyone with it can use the phone; **New link** in the app rotates it.
+One relay can serve several phones: each has its own link and only sees its own phone.
 
 ## You stay in charge
 
@@ -112,3 +120,5 @@ cd relay && npm ci && npm test
 ```
 
 The relay deploys to Render from `render.yaml` (free plan sleeps when idle; the app pings it every 10 minutes to keep it up).
+`autoDeployTrigger: off` keeps pushes here from redeploying relays that other people deployed with the button.
+Build an APK with a relay built in: `./gradlew assembleRelease -Pvayu.relayUrl=https://your-relay.onrender.com`.
