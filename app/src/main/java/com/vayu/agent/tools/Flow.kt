@@ -87,6 +87,12 @@ internal object Flow {
 
     // ---------------------------------------------------------------- routines
 
+    /** Saved routines and the arguments each needs, for the app's Run routine list. */
+    fun saved(): List<Pair<String, List<String>>> =
+        routines.keys().asSequence().toList().sorted().map { k ->
+            k to (routines.optJSONObject(k)?.optJSONArray("steps")?.let { params(it) } ?: emptyList())
+        }
+
     private fun params(steps: JSONArray) = PARAM.findAll(steps.toString()).map { it.groupValues[1] }.distinct().toList()
 
     private fun save(name: String, steps: JSONArray, description: String) {

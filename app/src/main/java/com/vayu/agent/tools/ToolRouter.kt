@@ -11,6 +11,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import com.vayu.agent.a11y.VayuAccessibilityService
 import com.vayu.agent.core.Agent
 import com.vayu.agent.core.Control
+import com.vayu.agent.core.Tasks
 import com.vayu.agent.screen.Box
 import com.vayu.agent.screen.Element
 import com.vayu.agent.screen.ScreenTracker
@@ -66,15 +67,48 @@ object ToolRouter {
 
     suspend fun call(name: String, args: JSONObject): JSONObject {
         val t0 = SystemClock.uptimeMillis()
-        val out = mutex.withLock {
-            val job = work.async { guarded(name, args, top = true) }
-            current = job
-            try { job.await() } catch (_: CancellationException) { interrupted() } finally { current = null }
+        val wall0 = System.currentTimeMillis()
+        // Screen events flow from every app only while the AI works (see VayuAccessibilityService.busy).
+        val svc = VayuAccessibilityService.instance
+        svc?.busy(true)
+        Tasks.callStarted()
+        val out = try {
+            mutex.withLock {
+                val job = work.async { guarded(name, args, top = true) }
+                current = job
+                try { job.await() } catch (_: CancellationException) { interrupted() } finally { current = null }
+            }
+        } finally {
+            svc?.busy(false)
         }
         val ms = SystemClock.uptimeMillis() - t0
         Agent.record(name, !out.isError, ms, out.text.lineSequence().firstOrNull()?.take(80) ?: "")
+        // The step's name in the task timeline: what the tool said it was doing, else a plain name.
+        val said = Agent.status.value.takeIf { Agent.lastActivity.value >= wall0 && it != "done" && !it.startsWith("⚠") }
+        Tasks.callEnded(!out.isError, stepLabel(said, name, args), out.text.length, tracker.last?.info?.app)
         if (Agent.control.value == Control.ACTIVE) Agent.touch(if (out.isError) "⚠ ${out.text.take(40)}" else "done")
         return toJson(out)
+    }
+
+    /** "tapped \"Send\"" -> "Tapped “Send”"; tools that say nothing get a name from their arguments. */
+    internal fun stepLabel(said: String?, name: String, a: JSONObject): String {
+        val s = said ?: when (name) {
+            "get_screen" -> "Read the screen"
+            "screenshot" -> "Took a screenshot"
+            "find" -> "Looked for \"${a.optString("text").take(30)}\""
+            "device" -> "Device: ${a.optString("action").ifBlank { "status" }} ${a.optString("name")}".trim()
+            "apps" -> "Apps: ${a.optString("action").ifBlank { "list" }}"
+            "notifications" -> "Notifications: ${a.optString("action").ifBlank { "read" }}"
+            "call" -> "Phone call"
+            "message" -> "Message ${a.optString("to").take(24)}".trim()
+            "file" -> "File: ${a.optString("action")}"
+            "run_steps" -> "Ran ${a.optJSONArray("steps")?.length() ?: 0} steps"
+            "routine" -> "Routine ${a.optString("name")}".trim()
+            "ask_user" -> "Asked you"
+            else -> name.replace('_', ' ')
+        }
+        val t = s.replace(Regex("\"([^\"]*)\""), "“$1”").trim()
+        return t.replaceFirstChar { it.uppercase() }.take(60)
     }
 
     private fun interrupted(): Out = when (Agent.control.value) {

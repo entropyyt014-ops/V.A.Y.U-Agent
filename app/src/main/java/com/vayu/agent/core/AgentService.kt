@@ -19,6 +19,7 @@ import com.vayu.agent.ui.MainActivity
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 /** Keeps the relay connection alive and puts STOP / Take over / Kill in the notification. */
@@ -36,16 +37,22 @@ class AgentService : Service() {
             if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0,
         )
         Relay.start(this)
+        // Only a change of state reposts the notification. It used to repost on every status line
+        // (several times per AI action), and each repost makes System UI rebuild the notification:
+        // on a slow phone that alone stutters the status bar and the shade.
         scope.launch {
-            combine(Agent.conn, Agent.control, Agent.status) { c, ctl, s -> Triple(c, ctl, s) }.collect { (c, ctl, s) ->
-                val line = when {
+            combine(Agent.conn, Agent.control, Agent.task) { c, ctl, t ->
+                when {
                     ctl == Control.KILLED -> "Kill switch on"
                     ctl == Control.PAUSED -> "You have control"
                     ctl == Control.STOPPED -> "Stopped · tap Resume in the app"
-                    c == Conn.ONLINE -> "Online · $s"
-                    c == Conn.NO_RELAY -> "Set the relay URL in the app"
+                    ctl == Control.HANDOFF -> "Waiting for you"
+                    c == Conn.NO_RELAY && t?.active != true -> "Set up your relay in the app"
+                    t?.active == true -> "Working on a task"
+                    c == Conn.ONLINE -> "Online · ready"
                     else -> "Connecting…"
                 }
+            }.distinctUntilChanged().collect { line ->
                 getSystemService(NotificationManager::class.java).notify(NOTIF_ID, build(line))
             }
         }

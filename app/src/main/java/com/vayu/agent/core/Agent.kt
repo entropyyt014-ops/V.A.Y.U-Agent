@@ -19,6 +19,30 @@ enum class Conn { NO_RELAY, OFF, CONNECTING, ONLINE, ERROR }
 
 data class LogEntry(val time: Long, val tool: String, val ok: Boolean, val ms: Long, val note: String)
 
+enum class StepState { RUNNING, DONE, FAILED }
+
+data class TaskStep(val label: String, val state: StepState)
+
+/**
+ * One task as the user sees it: a request typed into VAYU, or a burst of calls from an AI over MCP.
+ * [tokens] is real usage for VAYU's own brain and an estimate of VAYU's replies (chars / 3.6) for MCP.
+ */
+data class TaskRun(
+    val id: Long,
+    val title: String,
+    val fromApp: Boolean,
+    val steps: List<TaskStep> = emptyList(),
+    val tokens: Int = 0,
+    /** Known step count (run_steps / routine), else 0. */
+    val total: Int = 0,
+    val startedAt: Long = System.currentTimeMillis(),
+    val endedAt: Long = 0,
+    val ok: Boolean = true,
+    val result: String? = null,
+) {
+    val active get() = endedAt == 0L
+}
+
 object Agent {
     val control = MutableStateFlow(Control.ACTIVE)
     val conn = MutableStateFlow(Conn.OFF)
@@ -30,6 +54,10 @@ object Agent {
     val lastActivity = MutableStateFlow(0L)
     val handoffMessage = MutableStateFlow<String?>(null)
     val log = MutableStateFlow<List<LogEntry>>(emptyList())
+    /** The task running now (or the last one, until the next starts). */
+    val task = MutableStateFlow<TaskRun?>(null)
+    /** Finished tasks, newest first (persisted, see [Tasks]). */
+    val history = MutableStateFlow<List<TaskRun>>(emptyList())
 
     @Volatile private var handoff: CompletableDeferred<Boolean>? = null
     @Volatile var stopHook: (() -> Unit)? = null
