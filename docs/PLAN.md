@@ -116,4 +116,9 @@ Cloud AI ──HTTPS MCP──> Render relay (public /mcp, bearer token) <──
   `render.yaml` has `autoDeployTrigger: off` so pushes here do not redeploy other people's relays.
   Not automatable further: deploying needs the user's own Render sign-in.
 - 2026-12-10: **v2 merged into `main` and released as v2.3.0** (Aryan's go-ahead). The Deploy button now deploys `main`.
+- 2026-12-13: **README rebuilt for launch.** New art in `docs/assets/`: app icon and agent avatar (SVG + PNG),
+  hero banner, four-screen strip, how-it-works diagram, 1280×640 social preview, and a 5-frame demo GIF, all from
+  real emulator screenshots and real tool replies (no secret key of a live phone appears). Found while recording:
+  `set_value` on Android 11's "Dark theme" row reported success after the tap opened the row's own page; it now
+  goes back, flips the switch itself, and reports `?` if the switch is no longer on screen.
 - Open: ACTIONS.md rows not listed in the A30 pass above are still emulator-only; One UI tile names, App info layout and Samsung dialogs need an A30 pass.
