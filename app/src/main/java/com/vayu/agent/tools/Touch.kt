@@ -220,6 +220,20 @@ internal object Touch {
         val before = tracker.last
         tapTarget(t, 0, false, "switched")
         var now = findToggle(el)
+        if (now == null) {
+            // The tap opened the row's own page (Android's split switch: the row opens settings, only its
+            // switch toggles). Come back and flip the switch itself.
+            svc().global(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+            markAction()
+            settledSnap()
+            val again = findToggle(el)
+            val node = (again?.node?.ref as? AccessibilityNodeInfo)?.let { checkableIn(it) ?: it }
+            if (again != null && (again.value == "on") != want && node?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) {
+                markAction()
+                settledSnap()
+            }
+            now = findToggle(el)
+        }
         if (now != null && (now.value == "on") != want && tracker.last?.info?.pkg == before?.info?.pkg) {
             // The row did not react to a tap in its middle: click the control itself.
             val node = (now.node.ref as? AccessibilityNodeInfo)?.let { checkableIn(it) ?: it }
@@ -231,7 +245,9 @@ internal object Touch {
         }
         val after = tracker.last ?: snap()
         val state = now?.value
-        return if (state == null || (state == "on") == want) {
+        return if (state == null) {
+            Out("? tapped \"${el.label.take(50)}\" but the switch is no longer on screen, so ${onOff(want)} is not confirmed\n" + diffSince(before, after))
+        } else if ((state == "on") == want) {
             Out("✓ \"${el.label.take(50)}\" ${onOff(want)}\n" + diffSince(before, after))
         } else {
             Out("✗ tapped \"${el.label.take(50)}\" but it is still $state (a dialog or permission may be in the way)\n" + diffSince(before, after), true)
