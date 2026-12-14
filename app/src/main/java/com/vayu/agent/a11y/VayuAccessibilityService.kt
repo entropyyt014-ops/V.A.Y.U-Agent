@@ -7,6 +7,8 @@ import android.graphics.Bitmap
 import android.graphics.Path
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.view.Display
@@ -26,6 +28,7 @@ import com.vayu.agent.screen.ScreenParser
 import com.vayu.agent.screen.UiNode
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.resume
 
 /**
@@ -38,7 +41,27 @@ class VayuAccessibilityService : AccessibilityService() {
         @Volatile var instance: VayuAccessibilityService? = null
             private set
         const val SYSTEM_UI = "com.android.systemui"
+
+        /** While the AI works: everything settle() and wait_for need. */
+        private const val EVENTS_WORKING = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
+            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED or AccessibilityEvent.TYPE_WINDOWS_CHANGED or
+            AccessibilityEvent.TYPE_VIEW_SCROLLED or AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
+
+        /**
+         * Idle: only "an app came to the front" (recent apps). Since Android 9 every app drops the
+         * event types no service asked for before sending them, so while VAYU is idle no app builds
+         * or ships a content-changed or scrolled event to it: scrolling elsewhere costs nothing extra.
+         */
+        private const val EVENTS_IDLE = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+
+        /** Keep listening this long after the last call: the AI's next call usually comes sooner. */
+        private const val IDLE_AFTER_MS = 15_000L
     }
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val calls = AtomicInteger(0)
+    @Volatile private var listening = true
+    private val goQuiet = Runnable { if (calls.get() == 0) listen(false) }
 
     @Volatile var lastEventAt: Long = SystemClock.uptimeMillis()
         private set
@@ -59,6 +82,8 @@ class VayuAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        // The XML asks for every event (a safe default if this call fails); drop to idle until the AI calls.
+        listen(false)
         overlay = Overlay(this)
         overlay.attach()
         try {
@@ -80,6 +105,33 @@ class VayuAccessibilityService : AccessibilityService() {
         if (e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             lastWindowAt = SystemClock.uptimeMillis()
             noteApp(e)
+        }
+    }
+
+    /** A tool call started (true) or ended (false). Calls overlap only while one waits on the lock. */
+    fun busy(on: Boolean) {
+        if (on) {
+            calls.incrementAndGet()
+            handler.removeCallbacks(goQuiet)
+            if (!listening) listen(true)
+        } else {
+            if (calls.decrementAndGet() < 0) calls.set(0)
+            handler.removeCallbacks(goQuiet)
+            handler.postDelayed(goQuiet, IDLE_AFTER_MS)
+        }
+    }
+
+    private fun listen(on: Boolean) {
+        try {
+            val info = serviceInfo ?: return
+            val want = if (on) EVENTS_WORKING else EVENTS_IDLE
+            if (info.eventTypes != want) {
+                info.eventTypes = want
+                serviceInfo = info
+            }
+            listening = on
+        } catch (_: Exception) {
+            listening = true // could not change it: the XML default (everything) stays
         }
     }
 
@@ -143,6 +195,7 @@ class VayuAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
         if (::overlay.isInitialized) overlay.detach()
         try { unregisterReceiver(volumeReceiver) } catch (_: Exception) { }
         instance = null
@@ -401,7 +454,7 @@ class VayuAccessibilityService : AccessibilityService() {
 
     // ---------- screenshots ----------
 
-    private var lastShot: Bitmap? = null
+    @Volatile private var lastShot: Bitmap? = null
     @Volatile private var lastShotAt = 0L
 
     /**
@@ -438,6 +491,9 @@ class VayuAccessibilityService : AccessibilityService() {
         }
         if (bmp != null) {
             lastShot = bmp.copy(Bitmap.Config.ARGB_8888, false)
+            // A full-screen ARGB copy is ~10 MB on a 1080p phone: keep it only for its reuse window.
+            val at = lastShotAt
+            handler.postDelayed({ if (lastShotAt == at) lastShot = null }, 3000)
         }
         return bmp
     }

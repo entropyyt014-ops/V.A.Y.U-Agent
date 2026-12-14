@@ -1,9 +1,12 @@
 <resources>
-    <style name="Theme.Vayu" parent="android:Theme.Material.NoActionBar">
+    <!-- Paper and ink: the window is drawn the app's own color from the first frame (no dark flash). -->
+    <style name="Theme.Vayu" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/bg</item>
         <item name="android:statusBarColor">@color/bg</item>
         <item name="android:navigationBarColor">@color/bg</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
     </style>
-    <color name="bg">#0E0C14</color>
-    <color name="accent">#8B5CF6</color>
+    <color name="bg">#FAF7F0</color>
+    <color name="accent">#FFD84D</color>
 </resources>
