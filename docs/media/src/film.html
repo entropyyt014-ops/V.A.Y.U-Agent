@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>VAYU — motion film (v2.4 Aurora)</title>
+<!--
+  Deterministic: renderAt(t) draws frame t (seconds). render.js steps it frame by frame.
+  Open film.html#play in a browser to watch it live. Aurora's art comes from aurora-art.js,
+  which svgs.py generates from tools/art/aurora.py.
+-->
+<script src="aurora-art.js"></script>
+<style>
+@font-face { font-family: 'SG'; font-weight: 500; src: url(node_modules/@fontsource/space-grotesk/files/space-grotesk-latin-500-normal.woff2); }
+@font-face { font-family: 'SG'; font-weight: 700; src: url(node_modules/@fontsource/space-grotesk/files/space-grotesk-latin-700-normal.woff2); }
+@font-face { font-family: 'IN'; font-weight: 400; src: url(node_modules/@fontsource/inter/files/inter-latin-400-normal.woff2); }
+@font-face { font-family: 'IN'; font-weight: 500; src: url(node_modules/@fontsource/inter/files/inter-latin-500-normal.woff2); }
+@font-face { font-family: 'IN'; font-weight: 600; src: url(node_modules/@fontsource/inter/files/inter-latin-600-normal.woff2); }
+@font-face { font-family: 'MO'; font-weight: 400; src: url(node_modules/@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff2); }
+@font-face { font-family: 'MO'; font-weight: 500; src: url(node_modules/@fontsource/jetbrains-mono/files/jetbrains-mono-latin-500-normal.woff2); }
+
+:root { --paper: #FAF7F0; --card: #FFFFFF; --ink: #1A1A1A; --muted: #6E6A62; --faint: #B4AEA2; --hair: #E6E1D6;
+        --sun: #FFD84D; --sunsoft: #FFF3C4; --ok: #2E8B57; --bad: #D93B3B; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1920px; height: 1080px; overflow: hidden; background: var(--paper); }
+body { font-family: 'IN', sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; }
+#stage { position: absolute; inset: 0; overflow: hidden;
+  background: radial-gradient(circle at 13px 13px, var(--hair) 1.9px, transparent 2.2px) 0 0 / 34px 34px, var(--paper); }
+canvas { position: absolute; left: 0; top: 0; }
+.abs { position: absolute; }
+.scene { position: absolute; inset: 0; }
+.bot { position: absolute; }
+.bot svg { display: block; }
+.bot .eyes { transform-box: fill-box; transform-origin: center; }
+
+.card { background: var(--card); border: 3px solid var(--ink); border-radius: 26px; box-shadow: 8px 8px 0 var(--ink); }
+.eyebrow { font-family: 'MO'; font-size: 20px; letter-spacing: 0.2em; color: var(--muted); text-transform: uppercase; }
+.eyebrow b { color: var(--ink); font-weight: 500; background: var(--sun); border: 2px solid var(--ink); border-radius: 8px; padding: 2px 8px; margin-right: 6px; }
+.h1 { font-family: 'SG'; font-weight: 700; font-size: 66px; letter-spacing: -0.02em; line-height: 1.04; }
+.mark { position: relative; display: inline-block; z-index: 0; }
+.mark::before { content: ''; position: absolute; left: -6px; right: -6px; bottom: 4px; height: 42%; background: var(--sun); border-radius: 8px; z-index: -1; transform-origin: left center; transform: scaleX(var(--k, 1)); }
+.chip { display: inline-flex; align-items: center; gap: 10px; padding: 10px 20px; border-radius: 999px; font-size: 21px; font-weight: 600; background: var(--card); border: 2.5px solid var(--ink); }
+.sdot { width: 13px; height: 13px; border-radius: 50%; background: var(--sun); border: 2px solid var(--ink); flex: none; }
+.mono { font-family: 'MO'; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 12px; border: 3px solid var(--ink); border-radius: 999px; font-weight: 600; }
+.btn.ink { background: var(--ink); color: var(--paper); }
+.btn.sun { background: var(--sun); }
+.btn.out { background: var(--card); }
+
+/* doodles */
+.doodle { position: absolute; }
+
+/* Scene 1 */
+#wm { position: absolute; left: 0; right: 0; top: 448px; text-align: center; font-family: 'SG'; font-weight: 700; font-size: 220px; letter-spacing: 0.05em; line-height: 1; }
+#wm .mark::before { bottom: 26px; height: 34%; }
+#tag { position: absolute; left: 0; right: 0; top: 700px; text-align: center; font-family: 'SG'; font-weight: 500; font-size: 54px; letter-spacing: -0.01em; }
+#chips1 { position: absolute; left: 0; right: 0; top: 806px; display: flex; justify-content: center; gap: 18px; }
+
+/* Scene 2 */
+#chat { left: 140px; top: 150px; width: 930px; height: 790px; overflow: hidden; }
+#chatHead { height: 78px; display: flex; align-items: center; gap: 14px; padding: 0 28px; border-bottom: 3px solid var(--ink); background: var(--sunsoft); }
+.light { width: 16px; height: 16px; border-radius: 50%; border: 2.5px solid var(--ink); }
+#chatTitle { font-family: 'SG'; font-weight: 700; font-size: 26px; margin-left: 10px; }
+#chatSub { margin-left: auto; font-size: 19px; color: var(--ink); display: flex; align-items: center; gap: 10px; font-family: 'MO'; }
+#chatBody { position: absolute; top: 78px; left: 0; right: 0; bottom: 0; }
+.msgUser { position: absolute; right: 34px; top: 34px; max-width: 660px; padding: 18px 26px; border-radius: 24px 24px 6px 24px; font-size: 28px; font-weight: 500; line-height: 1.35;
+  background: var(--sun); border: 3px solid var(--ink); }
+.caret { display: inline-block; width: 3px; height: 30px; background: var(--ink); vertical-align: -5px; margin-left: 2px; }
+.tool { position: absolute; left: 34px; right: 34px; border-radius: 18px; background: var(--card); border: 2.5px solid var(--ink); overflow: hidden; }
+.toolHead { display: flex; align-items: center; gap: 10px; padding: 12px 20px; font-family: 'MO'; font-size: 21px; border-bottom: 2.5px solid var(--ink); background: var(--paper); }
+.toolHead .fn { font-weight: 500; }
+.toolHead .arg { background: var(--sunsoft); border-radius: 6px; padding: 0 6px; }
+.toolHead .ok { margin-left: auto; font-size: 17px; color: var(--muted); }
+.toolBody { padding: 12px 20px 14px; font-family: 'MO'; font-size: 20px; line-height: 1.6; color: var(--ink); white-space: pre; }
+.toolBody .id { color: var(--ink); font-weight: 500; }
+.toolBody .k { color: var(--muted); }
+.toolBody .v { color: var(--muted); }
+.hl { background: var(--sunsoft); border-radius: 6px; margin: 0 -10px; padding: 0 10px; box-shadow: inset 0 0 0 2px var(--ink); }
+.diff { color: var(--ok); font-weight: 500; }
+.msgAI { position: absolute; left: 34px; font-size: 28px; display: flex; align-items: center; gap: 14px; }
+.okBadge { width: 42px; height: 42px; border-radius: 12px; background: var(--sun); border: 2.5px solid var(--ink); display: grid; place-items: center; }
+
+.phone { width: 470px; height: 940px; border-radius: 70px; padding: 14px; background: var(--ink); box-shadow: 10px 10px 0 rgba(26,26,26,.18); }
+.screen { position: relative; width: 100%; height: 100%; border-radius: 56px; overflow: hidden; }
+.sbar { height: 56px; display: flex; align-items: center; justify-content: space-between; padding: 0 40px; font-size: 18px; font-weight: 600; }
+.punch { position: absolute; left: 50%; top: 18px; width: 22px; height: 22px; margin-left: -11px; border-radius: 50%; background: #000; }
+#phone2 { left: 1270px; top: 70px; }
+#appbar { padding: 30px 34px 10px; }
+#appbar .back { font-size: 19px; opacity: .6; margin-bottom: 16px; }
+#appbar h2 { font-size: 46px; font-weight: 600; letter-spacing: -0.02em; }
+.row { position: relative; margin: 0 18px; padding: 24px 18px; border-radius: 22px; display: flex; align-items: center; justify-content: space-between; }
+.row .t { font-size: 23px; font-weight: 500; }
+.row .st { font-size: 17px; margin-top: 4px; }
+.sw { width: 68px; height: 40px; border-radius: 20px; position: relative; border: 2.5px solid currentColor; }
+.sw i { position: absolute; top: 3px; left: 3px; width: 29px; height: 29px; border-radius: 50%; background: #fff; border: 2.5px solid #1A1A1A; }
+.slider { width: 100%; height: 10px; border-radius: 5px; margin-top: 16px; position: relative; }
+.slider b { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px; background: var(--ink); }
+.slider i { position: absolute; top: -10px; width: 30px; height: 30px; border-radius: 50%; background: #fff; border: 2.5px solid #1A1A1A; }
+.pill { position: absolute; left: 20px; right: 20px; bottom: 28px; height: 70px; border-radius: 35px; display: flex; align-items: center; gap: 10px; padding: 0 10px 0 12px;
+  background: var(--card); border: 2.5px solid var(--ink); box-shadow: 0 6px 0 rgba(26,26,26,.15); color: var(--ink); }
+.pill .face { width: 44px; height: 44px; flex: none; position: relative; }
+.pillText { font-size: 18px; font-weight: 500; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pchip { height: 46px; padding: 0 16px; border-radius: 23px; display: flex; align-items: center; font-size: 16px; font-weight: 700; flex: none; border: 2px solid var(--ink); }
+.pchip.o { background: var(--card); }
+.pchip.i { background: var(--ink); color: var(--paper); }
+#bubble { position: absolute; padding: 10px 16px; background: var(--card); border: 2.5px solid var(--ink); border-radius: 12px; font-size: 20px; font-weight: 600; white-space: nowrap; box-shadow: 4px 4px 0 var(--ink); }
+#cap2 { left: 140px; top: 72px; }
+#cap2b { left: 140px; top: 978px; font-size: 26px; color: var(--muted); }
+#cap2b b { color: var(--ink); background: var(--sunsoft); padding: 0 6px; border-radius: 6px; }
+
+/* Scene 3: the app */
+#phone3 { left: 210px; top: 70px; }
+.vscreen { position: absolute; inset: 0; background: var(--paper); }
+.vhead { display: flex; align-items: center; justify-content: space-between; padding: 6px 30px 0; height: 70px; }
+.vhead .title { font-family: 'SG'; font-weight: 700; font-size: 30px; display: flex; align-items: center; gap: 12px; }
+.vchip { padding: 6px 16px; border-radius: 999px; border: 2px solid var(--ink); font-size: 17px; font-weight: 600; background: var(--sun); display: flex; align-items: center; gap: 8px; }
+.vcard { margin: 0 24px; background: var(--card); border: 2.5px solid var(--ink); border-radius: 20px; padding: 18px 20px; }
+.vcard h4 { font-size: 22px; font-weight: 600; }
+.vcard p { font-size: 15.5px; color: var(--muted); line-height: 1.45; margin-top: 6px; }
+.vbtns { display: flex; gap: 10px; margin-top: 14px; }
+.vbtn { height: 50px; border-radius: 25px; border: 2.5px solid var(--ink); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 17px; }
+.vrow { margin: 12px 24px 0; background: var(--card); border: 2.5px solid var(--ink); border-radius: 18px; padding: 0 18px; height: 60px; display: flex; align-items: center; gap: 12px; font-weight: 600; font-size: 18px; }
+.vlabel { margin: 20px 28px 8px; font-size: 14px; letter-spacing: .12em; color: var(--muted); font-weight: 600; text-transform: uppercase; }
+.vlist { margin: 0 24px; background: var(--card); border: 2.5px solid var(--ink); border-radius: 18px; }
+.vli { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; font-size: 17px; border-top: 2px solid var(--hair); }
+.vli:first-child { border-top: 0; }
+.vli span:last-child { color: var(--muted); font-size: 15px; }
+.step { display: flex; gap: 14px; align-items: flex-start; padding: 8px 0; }
+.mk { width: 26px; height: 26px; border-radius: 50%; border: 2.5px solid var(--ink); flex: none; display: grid; place-items: center; margin-top: 2px; }
+.step .l { font-size: 18px; font-weight: 500; }
+.step .s { font-size: 14px; color: var(--muted); margin-top: 2px; }
+#s3title { left: 860px; top: 150px; width: 900px; }
+.call { left: 860px; width: 860px; padding: 26px 30px 26px 30px; display: flex; gap: 24px; align-items: center; }
+.call .n { width: 60px; height: 60px; border-radius: 18px; border: 3px solid var(--ink); display: grid; place-items: center; font-family: 'SG'; font-weight: 700; font-size: 28px; flex: none; background: var(--sunsoft); }
+.call h4 { font-family: 'SG'; font-weight: 700; font-size: 32px; }
+.call p { font-size: 21px; color: var(--muted); margin-top: 6px; line-height: 1.4; }
+
+/* Scene 4 */
+#s4title { left: 0; right: 0; top: 170px; text-align: center; }
+.node { width: 450px; height: 310px; padding: 34px 36px; top: 410px; }
+.node .ic { width: 78px; height: 78px; border-radius: 22px; display: grid; place-items: center; margin-bottom: 24px; border: 3px solid var(--ink); background: var(--sunsoft); position: relative; }
+.node h3 { font-family: 'SG'; font-weight: 700; font-size: 36px; white-space: nowrap; }
+.node p { font-size: 21px; color: var(--muted); margin-top: 10px; line-height: 1.45; }
+.wl { position: absolute; font-family: 'MO'; font-size: 17px; text-align: center; }
+#s4foot { left: 0; right: 0; top: 830px; display: flex; justify-content: center; gap: 18px; }
+
+/* Scene 5 */
+#s5title { left: 150px; top: 150px; }
+.stat { width: 520px; height: 420px; padding: 40px 40px; top: 390px; }
+.stat .lab { font-family: 'MO'; font-size: 19px; color: var(--muted); letter-spacing: .08em; text-transform: uppercase; }
+.stat .big { font-family: 'SG'; font-weight: 700; font-size: 110px; letter-spacing: -0.03em; margin-top: 30px; line-height: 1; }
+.stat .from { font-family: 'MO'; font-size: 23px; color: var(--muted); margin-top: 18px; }
+.stat .from s { text-decoration-thickness: 2px; }
+.bar { position: absolute; left: 40px; right: 40px; height: 22px; border-radius: 11px; background: var(--card); border: 2.5px solid var(--ink); overflow: hidden; }
+.bar b { position: absolute; left: -2px; top: -2px; bottom: -2px; border-radius: 11px; background: var(--sun); border: 2.5px solid var(--ink); }
+.badge { position: absolute; right: 34px; top: 34px; padding: 6px 16px; border-radius: 999px; font-family: 'MO'; font-size: 24px; font-weight: 500; background: var(--sun); border: 2.5px solid var(--ink); }
+#s5foot { left: 150px; top: 880px; font-size: 24px; color: var(--muted); }
+#s5foot b { color: var(--ink); }
+
+/* Scene 6 */
+#s6title { left: 0; right: 0; top: 150px; text-align: center; }
+#bigPill { left: 410px; top: 350px; width: 1100px; height: 150px; border-radius: 75px; display: flex; align-items: center; gap: 22px; padding: 0 22px 0 30px;
+  background: var(--card); border: 3.5px solid var(--ink); box-shadow: 10px 10px 0 var(--ink); }
+#bigPill .face { width: 92px; height: 92px; position: relative; flex: none; }
+#bpdot { width: 24px; height: 24px; border-radius: 50%; border: 3px solid var(--ink); flex: none; }
+#bigPillText { font-size: 32px; font-weight: 500; flex: 1; white-space: nowrap; }
+.bchip { height: 96px; padding: 0 38px; border-radius: 48px; display: flex; align-items: center; font-size: 30px; font-weight: 700; flex: none; border: 3px solid var(--ink); }
+.ctl { width: 385px; padding: 28px 30px; top: 610px; }
+.ctl h4 { font-family: 'SG'; font-size: 30px; font-weight: 700; display: flex; align-items: center; gap: 12px; }
+.ctl h4 i { width: 38px; height: 38px; border-radius: 10px; border: 2.5px solid var(--ink); display: grid; place-items: center; font-style: normal; font-size: 20px; background: var(--sunsoft); }
+.ctl p { font-size: 20px; color: var(--muted); margin-top: 12px; line-height: 1.45; }
+
+/* Scene 7 */
+#tile { left: 860px; top: 120px; width: 200px; height: 200px; border-radius: 56px; background: var(--sun); border: 5px solid var(--ink); box-shadow: 10px 10px 0 var(--ink); }
+#wm2 { left: 0; right: 0; top: 360px; text-align: center; font-family: 'SG'; font-weight: 700; font-size: 150px; letter-spacing: 0.05em; line-height: 1; }
+#s7line { left: 0; right: 0; top: 540px; text-align: center; font-family: 'SG'; font-weight: 500; font-size: 46px; }
+#cta { left: 0; right: 0; top: 640px; display: flex; justify-content: center; gap: 26px; }
+#cta .btn { height: 88px; padding: 0 42px; font-size: 28px; box-shadow: 7px 7px 0 var(--ink); }
+#repo { left: 0; right: 0; top: 780px; text-align: center; font-family: 'MO'; font-size: 24px; color: var(--muted); }
+#credit { left: 0; right: 0; top: 880px; display: flex; justify-content: center; align-items: center; gap: 18px; font-size: 25px; color: var(--muted); }
+#credit b { color: var(--ink); font-weight: 600; }
+.sep { width: 8px; height: 8px; border-radius: 50%; background: var(--sun); border: 2px solid var(--ink); }
+
+#cur { left: 0; top: 0; width: 184px; height: 184px; }
+#fade { position: absolute; inset: 0; background: var(--paper); pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="doodles"></div>
+
+  <!-- 1: title -->
+  <div class="scene" id="s1">
+    <div class="bot" id="heroBot" style="left:810px; top:110px; width:300px; height:300px"></div>
+    <div id="wm"><span class="mark" id="wmMark">VAYU</span></div>
+    <div id="tag">Your AI, with hands on your phone.</div>
+    <div id="chips1">
+      <div class="chip"><div class="sdot"></div>Android app</div>
+      <div class="chip">MCP · Claude · ChatGPT · Claude Code</div>
+      <div class="chip">Open source</div>
+    </div>
+  </div>
+
+  <!-- 2: one task, end to end -->
+  <div class="scene" id="s2">
+    <div class="abs eyebrow" id="cap2"><b>01</b> see · touch · confirm</div>
+    <div class="abs card" id="chat">
+      <div id="chatHead">
+        <div class="light" style="background:#fff"></div><div class="light" style="background:var(--sun)"></div><div class="light" style="background:var(--ink)"></div>
+        <div id="chatTitle">Your AI</div>
+        <div id="chatSub"><div class="sdot" style="width:11px;height:11px"></div>connector: vayu</div>
+      </div>
+      <div id="chatBody">
+        <div class="msgUser" id="mUser"><span id="mUserText"></span><span class="caret" id="caret"></span></div>
+        <div class="tool" id="t1" style="top:148px">
+          <div class="toolHead"><span class="fn">vayu.get_screen()</span><span class="ok" id="t1ok">72 tokens</span></div>
+          <div class="toolBody" id="t1body"></div>
+        </div>
+        <div class="tool" id="t2" style="top:446px">
+          <div class="toolHead"><span class="fn">vayu.tap(</span><span class="arg">id: 12</span><span class="fn">)</span><span class="ok" id="t2ok">only the change</span></div>
+          <div class="toolBody" id="t2body"><span class="diff">~ [12] switch "Dark theme" =on</span></div>
+        </div>
+        <div class="msgAI" id="mAI" style="top:610px">
+          <div class="okBadge"><svg width="22" height="22" viewBox="0 0 24 24"><path d="M5 12.5l4.2 4.2L19 7" stroke="#1A1A1A" stroke-width="3.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+          <span>Done. Dark theme is on.</span>
+        </div>
+      </div>
+    </div>
+    <div class="abs phone" id="phone2">
+      <div class="screen" id="scr2">
+        <div class="sbar"><span>9:41</span><span>5G · 82%</span></div>
+        <div class="punch"></div>
+        <div id="appbar"><div class="back">‹ Settings</div><h2>Display</h2></div>
+        <div style="height:16px"></div>
+        <div class="row" id="rBright" style="display:block"><div class="t">Brightness</div><div class="slider" id="sl"><b style="width:62%"></b><i style="left:calc(62% - 15px)"></i></div></div>
+        <div class="row" id="rDark"><div><div class="t">Dark theme</div><div class="st">Easier on the eyes at night</div></div><div class="sw" id="sw"><i id="swKnob"></i></div></div>
+        <div class="row" id="rFont"><div><div class="t">Font size</div><div class="st">Default</div></div></div>
+        <div class="row" id="rTime"><div><div class="t">Screen timeout</div><div class="st">30 seconds</div></div></div>
+        <div class="row" id="rZoom"><div><div class="t">Screen zoom</div><div class="st">Standard</div></div></div>
+        <div class="pill" id="pill2">
+          <div class="face" id="pillFace"></div><div class="sdot" id="pdot2"></div>
+          <div class="pillText" id="pillText2">Reading the screen</div>
+          <div class="pchip o">Take over</div><div class="pchip i">STOP</div>
+        </div>
+      </div>
+    </div>
+    <div class="abs" id="cap2b">Screen as text: <b>70–170 tokens</b> a screen, not ~1,400 for a screenshot.</div>
+  </div>
+
+  <!-- 3: the app -->
+  <div class="scene" id="s3">
+    <div class="abs phone" id="phone3">
+      <div class="screen">
+        <div class="vscreen" id="home">
+          <div class="sbar"><span>9:41</span><span>82%</span></div>
+          <div class="vhead"><div class="title">VAYU</div><div class="vchip"><div class="sdot" style="width:10px;height:10px;background:#fff"></div>Ready</div></div>
+          <div class="bot" id="homeBot" style="position:relative; left:128px; width:160px; height:160px; margin:4px 0 6px"></div>
+          <div class="vcard"><h4>Ready for your AI</h4><p>Ask Claude, ChatGPT or Claude Code to do something on this phone. Aurora shows every tap.</p>
+            <div class="vbtns"><div class="vbtn" style="flex:1;background:var(--ink);color:var(--paper)">Copy MCP link</div><div class="vbtn" style="width:110px;background:#fff">Share</div></div></div>
+          <div class="vrow"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#1A1A1A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h11l-3-3M20 17H9l3 3"/></svg>Run routine<span style="margin-left:auto;color:var(--muted)">›</span></div>
+          <div class="vlabel">Recent tasks</div>
+          <div class="vlist">
+            <div class="vli"><span>Turn on dark theme</span><span>now</span></div>
+            <div class="vli"><span>Read my notifications</span><span>1h</span></div>
+            <div class="vli"><span>Routine “Morning”</span><span>9h</span></div>
+          </div>
+        </div>
+        <div class="vscreen" id="live">
+          <div class="sbar"><span>9:41</span><span>82%</span></div>
+          <div class="vhead"><div class="title"><span style="font-size:26px">‹</span>VAYU</div><div class="vchip" id="liveChip"><div class="sdot" style="width:10px;height:10px;background:#fff"></div>Task active</div></div>
+          <div class="bot" id="workBot" style="position:relative; left:148px; width:130px; height:130px; margin:8px 0 2px"></div>
+          <div style="text-align:center; font-size:26px; font-weight:600; margin:6px 0 14px">Turn on dark theme</div>
+          <div class="vcard" style="padding:14px 20px">
+            <div class="step" id="st1"><div class="mk" style="background:var(--sun)">✓</div><div><div class="l">Reading the screen</div><div class="s">Done</div></div></div>
+            <div class="step" id="st2"><div class="mk" style="background:var(--sun)">✓</div><div><div class="l">Tapping “Dark theme”</div><div class="s">Done</div></div></div>
+            <div class="step" id="st3"><div class="mk" id="st3mk"></div><div><div class="l">Checking the switch</div><div class="s" id="st3s">In progress</div></div></div>
+          </div>
+          <div style="text-align:center; font-size:17px; color:var(--muted); margin:16px 0" id="meter">3 steps • 96 tokens</div>
+          <div style="margin:0 24px; display:flex; flex-direction:column; gap:12px">
+            <div class="vbtn" style="height:58px;background:var(--ink);color:var(--paper)">Stop Task</div>
+            <div class="vbtn" style="height:54px;background:#fff">Take over</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="abs" id="s3title"><div class="eyebrow"><b>02</b> the app</div><div class="h1" style="margin-top:22px">Every step, <span class="mark" id="s3mark">on your screen.</span></div></div>
+    <div class="abs card call" id="c31" style="top:420px"><div class="n">1</div><div><h4>Home</h4><p>Who has the phone, your MCP link, routines and recent tasks.</p></div></div>
+    <div class="abs card call" id="c32" style="top:590px"><div class="n">2</div><div><h4>Live task</h4><p>Every step the AI takes as it happens. Stop, Take over, Hand back.</p></div></div>
+    <div class="abs card call" id="c33" style="top:760px"><div class="n">3</div><div><h4>Token meter</h4><p>What each task’s replies cost your AI. Routines run on the phone for zero.</p></div></div>
+  </div>
+
+  <!-- 4: how it connects -->
+  <div class="scene" id="s4">
+    <div class="abs" id="s4title"><div class="eyebrow"><b>03</b> how it connects</div><div class="h1" style="margin-top:22px">The phone dials out. <span class="mark" id="s4mark">Nothing dials in.</span></div></div>
+    <div class="abs card node" id="n1" style="left:150px"><div class="ic"><svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="#1A1A1A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/></svg></div><h3>Your AI</h3><p>Claude, ChatGPT or Claude Code, through one MCP link.</p></div>
+    <div class="abs card node" id="n2" style="left:735px"><div class="ic"><svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="#1A1A1A" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><path d="M7 7h.01M7 17h.01"/></svg></div><h3>Your relay</h3><p>Free, on your own Render account. One click to deploy.</p></div>
+    <div class="abs card node" id="n3" style="left:1320px"><div class="ic" id="n3ic" style="background:var(--sun)"></div><h3>VAYU, on your phone</h3><p>Reads the screen, taps, types, scrolls. Aurora shows every move.</p></div>
+    <div class="wl" id="wl1" style="left:600px; top:596px; width:135px">HTTPS · MCP</div>
+    <div class="wl" id="wl2" style="left:1185px; top:596px; width:135px">WebSocket</div>
+    <div class="abs" id="s4foot">
+      <div class="chip"><div class="sdot"></div>No public IP</div>
+      <div class="chip"><div class="sdot"></div>No open port</div>
+      <div class="chip"><div class="sdot"></div>Your own secret link</div>
+    </div>
+  </div>
+
+  <!-- 5: measured -->
+  <div class="scene" id="s5">
+    <div class="abs" id="s5title"><div class="eyebrow"><b>04</b> measured, not claimed</div><div class="h1" style="margin-top:22px">One-call buttons vs. <span class="mark" id="s5mark">tapping by hand.</span></div></div>
+    <div class="abs card stat" id="k1" style="left:150px"><div class="lab">Model calls · 6 tasks</div><div class="badge" id="b1">−80%</div><div class="big" id="v1">30</div><div class="from"><s>30 calls</s> → 6</div><div class="bar" style="top:340px"><b id="bar1"></b></div></div>
+    <div class="abs card stat" id="k2" style="left:700px"><div class="lab">Reply characters</div><div class="badge" id="b2">−89%</div><div class="big" id="v2">9,363</div><div class="from"><s>9,363</s> → 989</div><div class="bar" style="top:340px"><b id="bar2"></b></div></div>
+    <div class="abs card stat" id="k3" style="left:1250px"><div class="lab">Token cost · no cache</div><div class="badge" id="b3">−69%</div><div class="big" id="v3">189,668</div><div class="from"><s>189,668</s> → 58,886</div><div class="bar" style="top:340px"><b id="bar3"></b></div></div>
+    <div class="abs" id="s5foot">Same 6 tasks on the same phone. Hand taps were scripted with perfect choices, so this is the <b>floor</b>. &nbsp;<span class="mono" style="color:var(--ink)">docs/RESULTS.md</span></div>
+  </div>
+
+  <!-- 6: control -->
+  <div class="scene" id="s6">
+    <div class="abs" id="s6title"><div class="eyebrow"><b>05</b> you stay in charge</div><div class="h1" style="margin-top:22px">Your thumb <span class="mark" id="s6mark">always wins.</span></div></div>
+    <div class="abs" id="bigPill">
+      <div class="face" id="bigFace"></div><div id="bpdot"></div>
+      <div id="bigPillText">Typing “hello” in Messages</div>
+      <div class="bchip" id="bTake" style="background:#fff">Take over</div>
+      <div class="bchip" id="bStop" style="background:var(--ink);color:var(--paper)">STOP</div>
+    </div>
+    <div class="abs card ctl" id="q1" style="left:150px"><h4><i>✋</i>Take over</h4><p>The AI pauses until you hand the phone back.</p></div>
+    <div class="abs card ctl" id="q2" style="left:560px"><h4><i>■</i>STOP</h4><p>Cancels the current action. Nothing runs until Resume.</p></div>
+    <div class="abs card ctl" id="q3" style="left:970px"><h4><i>⏻</i>Kill</h4><p>Hold STOP, the Quick Settings tile, or Volume Down ×3.</p></div>
+    <div class="abs card ctl" id="q4" style="left:1380px"><h4><i>?</i>ask_user</h4><p>OTPs, CAPTCHAs and payments come to you. Tap Done.</p></div>
+  </div>
+
+  <!-- 7: outro -->
+  <div class="scene" id="s7">
+    <div class="abs" id="tile"><div class="bot" id="tileBot" style="left:8px; top:22px; width:178px; height:178px"></div></div>
+    <div class="abs" id="wm2"><span class="mark" id="wm2mark">VAYU</span></div>
+    <div class="abs" id="s7line">Your AI, with hands on your phone.</div>
+    <div class="abs" id="cta">
+      <div class="btn sun" id="ctaA"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#1A1A1A" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Download APK</div>
+      <div class="btn out">Deploy your relay · free</div>
+    </div>
+    <div class="abs" id="repo">github.com/entropyyt014-ops/V.A.Y.U-Agent</div>
+    <div class="abs" id="credit">Developed by <b>Aryan Sharma</b><div class="sep"></div><b>ACE BUILDS</b><div class="sep"></div>YouTube @AceBuilds333<div class="sep"></div>Instagram @acebuilds777</div>
+  </div>
+
+  <canvas id="fx" width="1920" height="1080"></canvas>
+  <div id="bubble">Tapping “Dark theme”</div>
+  <div class="bot" id="cur"></div>
+  <div id="fade"></div>
+</div>
+
+<script>
+const T = 33.5;
+const W = 1920, H = 1080;
+const $ = id => document.getElementById(id);
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const P = (t, a, b) => clamp((t - a) / (b - a));
+const eo = x => 1 - Math.pow(1 - x, 3);
+const eio = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+const expo = x => x >= 1 ? 1 : 1 - Math.pow(2, -10 * x);
+const back = x => { const c1 = 1.6, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
+const bounce = x => { const n = 7.5625, d = 2.75; if (x < 1 / d) return n * x * x; if (x < 2 / d) return n * (x -= 1.5 / d) * x + .75; if (x < 2.5 / d) return n * (x -= 2.25 / d) * x + .9375; return n * (x -= 2.625 / d) * x + .984375; };
+const lerp = (a, b, k) => a + (b - a) * k;
+const TAU = Math.PI * 2;
+function vis(t, a, b, fi = .5, fo = .45) { return Math.min(eo(P(t, a, a + fi)), 1 - eio(P(t, b - fo, b))); }
+function hex(c) { const n = parseInt(c.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
+function mix(c1, c2, k) { const a = hex(c1), b = hex(c2); return `rgb(${a.map((v, i) => Math.round(lerp(v, b[i], k))).join(',')})`; }
+const INK = '#1A1A1A', SUN = '#FFD84D', PAPER = '#FAF7F0';
+
+/* ---------- Aurora ---------- */
+const bots = {};
+function putBot(id, pose) { const el = $(id); el.innerHTML = AURORA[pose]; bots[id] = el; }
+putBot('heroBot', 'wave'); putBot('cur', 'point'); putBot('homeBot', 'wave'); putBot('workBot', 'work');
+putBot('pillFace', 'logo'); putBot('bigFace', 'logo'); putBot('tileBot', 'logo');
+$('n3ic').innerHTML = '<div class="bot" style="left:-4px;top:4px;width:82px;height:82px">' + AURORA.logo + '</div>';
+// Blink: every bot closes its eyes for ~0.12 s on its own beat.
+function blinkAt(t, off) { const ph = (t + off) % 3.7; return ph < .12 ? Math.max(.1, Math.abs(ph - .06) / .06) : 1; }
+function blinkAll(t) { let i = 0; document.querySelectorAll('.bot .eyes').forEach(e => { e.style.transform = `scaleY(${blinkAt(t, i++ * 1.3)})`; }); }
+
+/* ---------- doodles (drift for the whole film) ---------- */
+const DOODLES = [
+  ['star', 120, 140, 1.3, 0], ['star', 1790, 210, 1.0, 1], ['circle', 1700, 920, 1, 2], ['squig', 90, 930, 1.2, 3],
+  ['star', 1830, 760, .8, 4], ['circle', 210, 520, .6, 5], ['squig', 1600, 90, 1, 6], ['plus', 980, 990, 1, 7],
+];
+$('doodles').innerHTML = DOODLES.map(([k, x, y, s], i) => {
+  const shape = {
+    star: `<path d="M0,-18 L5,-5 L18,0 L5,5 L0,18 L-5,5 L-18,0 L-5,-5 Z" fill="${SUN}" stroke="${INK}" stroke-width="3" stroke-linejoin="round"/>`,
+    circle: `<circle r="18" fill="${SUN}" stroke="${INK}" stroke-width="3"/>`,
+    squig: `<path d="M-40,0 q10,-12 20,0 t20,0 t20,0 t20,0" fill="none" stroke="${INK}" stroke-width="3.2" stroke-linecap="round"/>`,
+    plus: `<path d="M-12,0 H12 M0,-12 V12" stroke="${INK}" stroke-width="3.4" stroke-linecap="round"/>`,
+  }[k];
+  return `<svg class="doodle" id="dd${i}" width="100" height="60" viewBox="-50 -30 100 60" style="left:${x - 50}px;top:${y - 30}px;overflow:visible"><g transform="scale(${s})">${shape}</g></svg>`;
+}).join('');
+function drawDoodles(t) {
+  DOODLES.forEach((d, i) => { const e = $('dd' + i); const k = TAU * (t / T);
+    e.style.transform = `translate(${10 * Math.sin(k * 2 + i)}px, ${12 * Math.sin(k * 3 + i * 1.7)}px) rotate(${10 * Math.sin(k * 2 + i * .8)}deg)`; });
+}
+
+/* ---------- static content ---------- */
+const SCREEN = [['3', 'heading', '"Display"', ''], ['9', 'slider', '"Brightness"', '=62%'], ['12', 'switch', '"Dark theme"', '=off'],
+  ['14', 'button', '"Font size"', ''], ['15', 'button', '"Screen timeout"', ''], ['16', 'button', '"Screen zoom"', '']];
+$('t1body').innerHTML = SCREEN.map((r, i) => `<div id="ln${i}"><span class="id">[${r[0]}]</span>${' '.repeat(5 - r[0].length)}<span class="k">${r[1].padEnd(8)}</span>${r[2]} <span class="v">${r[3]}</span></div>`).join('');
+const PROMPT = 'Turn on dark mode on my phone.';
+
+let geo = null;
+function measure() {
+  const rect = el => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
+  const sw = rect($('sw')), row = rect($('rDark')), stop = rect($('bStop')), cta = rect($('ctaA'));
+  const n1 = rect($('n1')), n2 = rect($('n2')), n3 = rect($('n3'));
+  geo = { sw: { x: sw.x + sw.w * .55, y: sw.y + sw.h * .5 }, row,
+          stop: { x: stop.x + stop.w * .5, y: stop.y + stop.h * .5 }, cta: { x: cta.x + cta.w * .32, y: cta.y + cta.h * .55 },
+          wires: [[n1.x + n1.w + 18, n2.x - 8], [n2.x + n2.w + 18, n3.x - 8]], wy: n1.y + 150 };
+}
+
+/* ---------- Aurora as the pointer ---------- */
+function bez(a, c1, c2, b, k) { const u = 1 - k; return { x: u*u*u*a.x + 3*u*u*k*c1.x + 3*u*k*k*c2.x + k*k*k*b.x, y: u*u*u*a.y + 3*u*u*k*c1.y + 3*u*k*k*c2.y + k*k*k*b.y }; }
+function pointerAt(t) {
+  if (t > 6.4 && t < 9.6) {
+    const g = geo.sw, k = eio(P(t, 6.5, 7.4));
+    let p = bez({ x: 1900, y: 1120 }, { x: 1760, y: 820 }, { x: g.x + 180, y: g.y + 220 }, g, k);
+    if (t > 8.4) p = bez(g, { x: g.x + 40, y: g.y + 80 }, { x: g.x + 140, y: g.y + 220 }, { x: g.x + 260, y: g.y + 520 }, eio(P(t, 8.4, 9.4)));
+    return { ...p, a: Math.min(P(t, 6.45, 6.7), 1 - P(t, 9.0, 9.4)), s: t > 7.45 && t < 7.7 ? .9 : 1 };
+  }
+  if (t > 26.9 && t < 29.4) {
+    const g = geo.stop, k = eio(P(t, 27.0, 27.7));
+    const p = bez({ x: 1900, y: 1150 }, { x: 1800, y: 880 }, { x: g.x + 200, y: g.y + 260 }, g, k);
+    return { ...p, a: Math.min(P(t, 26.95, 27.2), 1 - P(t, 29.0, 29.35)), s: t > 27.75 && t < 28.75 ? .9 : 1 };
+  }
+  return { x: -400, y: -400, a: 0, s: 1 };
+}
+const TAPS = [{ t: 7.5, at: 'sw' }, { t: 27.8, at: 'stop' }];
+
+const fx = $('fx').getContext('2d');
+function rrect(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
+function drawFx(t, o4) {
+  fx.clearRect(0, 0, W, H);
+  // target outline, as AuroraLayer draws it: soft sun fill, ink edge
+  const tk = Math.min(eo(P(t, 6.9, 7.2)), 1 - P(t, 8.2, 8.5));
+  if (tk > 0) { const r = geo.row, g = 10 * (1 - tk);
+    fx.globalAlpha = tk; rrect(fx, r.x - 4 - g, r.y - 4 - g, r.w + 8 + 2 * g, r.h + 8 + 2 * g, 18);
+    fx.fillStyle = 'rgba(255,216,77,.33)'; fx.fill(); fx.lineWidth = 3; fx.strokeStyle = INK; fx.stroke(); fx.globalAlpha = 1; }
+  // tap ripple
+  for (const tp of TAPS) {
+    const k = P(t, tp.t, tp.t + .7); if (k <= 0 || k >= 1) continue;
+    const pos = geo[tp.at], rad = 12 + expo(k) * 70;
+    fx.globalAlpha = 1 - k; fx.beginPath(); fx.arc(pos.x, pos.y, rad, 0, TAU);
+    fx.fillStyle = 'rgba(255,216,77,.33)'; fx.fill(); fx.lineWidth = 3.5; fx.strokeStyle = INK; fx.stroke(); fx.globalAlpha = 1;
+  }
+  // hold ring on STOP
+  const hk = P(t, 27.8, 28.7);
+  if (hk > 0 && t < 29.0) { const pos = geo.stop, a = 1 - P(t, 28.7, 29.0);
+    fx.globalAlpha = a; fx.lineCap = 'round';
+    fx.lineWidth = 14; fx.strokeStyle = INK; fx.beginPath(); fx.arc(pos.x, pos.y, 86, -Math.PI / 2, -Math.PI / 2 + TAU * eio(hk)); fx.stroke();
+    fx.lineWidth = 8; fx.strokeStyle = SUN; fx.beginPath(); fx.arc(pos.x, pos.y, 86, -Math.PI / 2, -Math.PI / 2 + TAU * eio(hk)); fx.stroke();
+    fx.globalAlpha = 1; }
+  // wires + packets
+  if (o4 > 0) {
+    const y = geo.wy;
+    geo.wires.forEach(([x0, x1], i) => {
+      const wk = eio(P(t, 18.2 + i * .15, 18.7 + i * .15)); if (wk <= 0) return;
+      fx.globalAlpha = o4; fx.lineWidth = 3; fx.strokeStyle = INK; fx.lineCap = 'round';
+      fx.setLineDash([10, 10]); fx.lineDashOffset = -t * 40;
+      for (const yy of [y - 10, y + 10]) { fx.beginPath(); fx.moveTo(x0, yy); fx.lineTo(x0 + (x1 - x0) * wk, yy); fx.stroke(); }
+      fx.setLineDash([]);
+      if (wk >= 1) for (let j = 0; j < 2; j++) for (const [yy, dir, fill] of [[y - 10, i ? -1 : 1, SUN], [y + 10, i ? 1 : -1, '#fff']]) {
+        const k = ((t - 18.7) * .7 + j / 2 + (yy > y ? .25 : 0)) % 1, px = dir > 0 ? x0 + (x1 - x0) * k : x1 - (x1 - x0) * k;
+        fx.beginPath(); fx.arc(px, yy, 9, 0, TAU); fx.fillStyle = fill; fx.fill(); fx.lineWidth = 3; fx.stroke();
+      }
+      fx.globalAlpha = 1;
+    });
+  }
+}
+
+function setS(el, o, tf = '') { el.style.opacity = o; el.style.display = o <= 0.001 ? 'none' : ''; el.style.transform = tf; }
+function pop(el, t, a, b, dy = 40) { const k = back(P(t, a, b)); el.style.opacity = clamp(k * 1.4); el.style.transform = `translateY(${(1 - k) * dy}px)`; }
+function mark(el, t, a, b) { el.style.setProperty('--k', eio(P(t, a, b))); }
+
+function renderAt(t) {
+  if (!geo) measure();
+  drawDoodles(t); blinkAll(t);
+
+  /* 1: 0 – 3.6 */
+  {
+    const o = vis(t, 0, 3.6, .2, .45), out = eio(P(t, 3.15, 3.6));
+    setS($('s1'), o, `translateY(${-out * 60}px)`);
+    const kb = bounce(P(t, .15, 1.05));
+    $('heroBot').style.transform = `translateY(${(1 - kb) * -420}px) rotate(${t > 1.1 ? 4 * Math.sin((t - 1.1) * 7) : 0}deg)`;
+    $('heroBot').style.opacity = P(t, .15, .3);
+    const kw = back(P(t, .8, 1.35)); $('wm').style.opacity = clamp(kw * 1.5); $('wm').style.transform = `scale(${.9 + .1 * kw})`;
+    mark($('wmMark'), t, 1.25, 1.75);
+    pop($('tag'), t, 1.6, 2.1, 30);
+    [...$('chips1').children].forEach((c, i) => pop(c, t, 1.95 + i * .1, 2.45 + i * .1, 26));
+  }
+
+  /* 2: 3.4 – 11.6 */
+  {
+    const o = vis(t, 3.4, 11.6, .5, .45), out = eio(P(t, 11.15, 11.6));
+    setS($('s2'), o, `translateX(${-out * 120}px)`);
+    const ki = eo(P(t, 3.4, 4.1));
+    $('chat').style.transform = `translateY(${(1 - ki) * 60}px)`;
+    $('phone2').style.transform = `translateY(${(1 - eo(P(t, 3.6, 4.4))) * 140}px) rotate(${(1 - eo(P(t, 3.6, 4.4))) * 6}deg)`;
+    pop($('mUser'), t, 3.7, 4.1, 20);
+    $('mUserText').textContent = PROMPT.slice(0, Math.floor(PROMPT.length * P(t, 3.85, 4.95)));
+    $('caret').style.opacity = t < 5.1 && (t < 4.95 || Math.floor(t * 3) % 2 === 0) ? 1 : 0;
+    pop($('t1'), t, 5.1, 5.5, 20);
+    SCREEN.forEach((r, i) => { const e = $('ln' + i); e.style.opacity = P(t, 5.35 + i * .13, 5.5 + i * .13); e.className = i === 2 && t > 6.2 ? 'hl' : ''; });
+    $('t1ok').style.opacity = P(t, 6.0, 6.2);
+    pop($('t2'), t, 6.5, 6.9, 20);
+    $('t2body').style.opacity = P(t, 7.9, 8.1); $('t2ok').style.opacity = P(t, 7.9, 8.1);
+    pop($('mAI'), t, 8.5, 8.95, 20);
+    // the other app flips to dark
+    const d = eio(P(t, 7.62, 8.15)), scr = $('scr2');
+    scr.style.background = mix('#F4F4F6', '#121212', d); scr.style.color = mix('#111111', '#F2F2F2', d);
+    scr.querySelectorAll('.st').forEach(e => e.style.color = mix('#6B6B70', '#A0A0A6', d));
+    scr.querySelectorAll('.row').forEach(e => e.style.background = `rgba(255,255,255,${.07 * d})`);
+    $('sl').style.background = mix('#DADADF', '#3A3A3E', d);
+    $('sl').querySelector('b').style.background = mix('#1A1A1A', '#FFD84D', d);
+    const ks = eio(P(t, 7.62, 7.95));
+    $('sw').style.background = ks > .5 ? SUN : 'transparent'; $('sw').style.color = mix('#9A9AA0', '#1A1A1A', ks);
+    $('swKnob').style.transform = `translateX(${ks * 28}px)`;
+    $('pillText2').textContent = t < 6.5 ? 'Reading the screen' : t < 7.95 ? 'Tapping “Dark theme”' : 'Done';
+    $('pill2').style.transform = `translateY(${(1 - back(P(t, 4.7, 5.2))) * 130}px)`;
+    pop($('cap2b'), t, 9.0, 9.5, 16);
+  }
+
+  /* 3: 11.4 – 17.2 */
+  {
+    const o = vis(t, 11.4, 17.2, .5, .45), out = eio(P(t, 16.75, 17.2));
+    setS($('s3'), o, `translateY(${-out * 50}px)`);
+    const kp = back(P(t, 11.5, 12.2));
+    $('phone3').style.transform = `translateY(${(1 - kp) * 160}px) rotate(${(1 - clamp(kp)) * -5}deg)`;
+    pop($('s3title'), t, 11.6, 12.1, 30); mark($('s3mark'), t, 12.0, 12.5);
+    const sw = eio(P(t, 14.0, 14.55));
+    $('home').style.transform = `translateX(${-sw * 100}%)`; $('live').style.transform = `translateX(${(1 - sw) * 100}%)`;
+    $('homeBot').style.transform = `translateY(${-6 * Math.abs(Math.sin(t * 3))}px)`;
+    $('workBot').style.transform = `rotate(${3 * Math.sin(t * 5)}deg)`;
+    const done = t > 15.6;
+    $('st3mk').style.background = done ? SUN : '#fff'; $('st3mk').textContent = done ? '✓' : '';
+    $('st3mk').style.boxShadow = done ? '' : `inset 0 0 0 ${4 + 3 * Math.abs(Math.sin(t * 5))}px ${SUN}`;
+    $('st3s').textContent = done ? 'Done' : 'In progress';
+    $('liveChip').lastChild.textContent = done ? 'Done' : 'Task active';
+    $('liveChip').style.background = done ? '#E6E1D6' : SUN;
+    $('meter').textContent = `${done ? '3 steps' : 'Step 3'} • ${Math.round(lerp(31, 96, eo(P(t, 14.6, 15.6))))} tokens`;
+    ['c31', 'c32', 'c33'].forEach((id, i) => {
+      pop($(id), t, 12.2 + i * .15, 12.8 + i * .15, 50);
+      const on = i === 0 ? t < 14.2 : i === 1 ? t >= 14.2 && t < 15.3 : t >= 15.3;
+      $(id).querySelector('.n').style.background = on ? SUN : '#FFF3C4';
+      $(id).style.boxShadow = on ? '8px 8px 0 #1A1A1A' : '4px 4px 0 #1A1A1A';
+    });
+  }
+
+  /* 4: 17.0 – 21.8 */
+  let o4 = 0;
+  {
+    o4 = vis(t, 17.0, 21.8, .5, .45); const out = eio(P(t, 21.35, 21.8));
+    setS($('s4'), o4, `scale(${1 - .03 * out})`);
+    pop($('s4title'), t, 17.1, 17.6, 30); mark($('s4mark'), t, 17.5, 18.0);
+    ['n1', 'n2', 'n3'].forEach((id, i) => pop($(id), t, 17.4 + i * .15, 18.0 + i * .15, 70));
+    ['wl1', 'wl2'].forEach((id, i) => $(id).style.opacity = P(t, 18.5 + i * .15, 18.8 + i * .15));
+    [...$('s4foot').children].forEach((c, i) => pop(c, t, 19.4 + i * .15, 19.9 + i * .15, 24));
+  }
+
+  /* 5: 21.6 – 26.4 */
+  {
+    const o = vis(t, 21.6, 26.4, .5, .45), out = eio(P(t, 25.95, 26.4));
+    setS($('s5'), o, `translateY(${-out * 40}px)`);
+    pop($('s5title'), t, 21.7, 22.2, 30); mark($('s5mark'), t, 22.1, 22.6);
+    const nums = [[30, 6], [9363, 989], [189668, 58886]];
+    ['k1', 'k2', 'k3'].forEach((id, i) => {
+      pop($(id), t, 22.0 + i * .15, 22.6 + i * .15, 70);
+      const c = expo(P(t, 22.8 + i * .12, 24.3 + i * .12));
+      $('v' + (i + 1)).textContent = Math.round(lerp(nums[i][0], nums[i][1], c)).toLocaleString('en-US');
+      $('bar' + (i + 1)).style.width = `calc(${100 * lerp(1, nums[i][1] / nums[i][0], c)}% + 4px)`;
+      const b = $('b' + (i + 1)), bk = back(P(t, 24.2 + i * .1, 24.6 + i * .1)); b.style.opacity = clamp(bk * 2); b.style.transform = `scale(${.6 + .4 * bk}) rotate(${(1 - clamp(bk)) * -12}deg)`;
+    });
+    pop($('s5foot'), t, 24.6, 25.1, 16);
+  }
+
+  /* 6: 26.2 – 29.8 */
+  {
+    const o = vis(t, 26.2, 29.8, .5, .45), out = eio(P(t, 29.35, 29.8));
+    setS($('s6'), o, `scale(${1 + .03 * out})`);
+    pop($('s6title'), t, 26.3, 26.8, 30); mark($('s6mark'), t, 26.7, 27.2);
+    pop($('bigPill'), t, 26.4, 27.0, 50);
+    const st = t < 27.8 ? 0 : t < 28.7 ? 1 : 2;
+    $('bigPillText').textContent = ['Typing “hello” in Messages', 'Hold to kill…', 'Off · disconnected from the relay'][st];
+    $('bpdot').style.background = [SUN, SUN, '#E5484D'][st];
+    $('bTake').style.opacity = st === 2 ? .35 : 1;
+    $('bStop').style.transform = `scale(${t > 27.75 && t < 28.75 ? .95 : 1})`;
+    ['q1', 'q2', 'q3', 'q4'].forEach((id, i) => pop($(id), t, 27.0 + i * .12, 27.6 + i * .12, 50));
+    $('q3').style.background = t > 28.7 ? '#FFF3C4' : '#fff';
+  }
+
+  /* 7: 29.6 – 33.5 */
+  {
+    const o = vis(t, 29.6, 33.45, .4, .5);
+    setS($('s7'), o, '');
+    const kt = back(P(t, 29.65, 30.25)); $('tile').style.opacity = clamp(kt * 2); $('tile').style.transform = `scale(${kt}) rotate(${(1 - clamp(kt)) * -20}deg)`;
+    pop($('wm2'), t, 29.9, 30.4, 40); mark($('wm2mark'), t, 30.2, 30.7);
+    pop($('s7line'), t, 30.1, 30.6, 26);
+    pop($('cta'), t, 30.3, 30.8, 26);
+    pop($('repo'), t, 30.5, 31.0, 16); pop($('credit'), t, 30.8, 31.3, 18);
+  }
+
+  // Aurora pointer: hotspot (fingertip) at 113/120 of its size; leans into the glide
+  const p = pointerAt(t), q = pointerAt(t - 1 / 30), cur = $('cur'), S = 184, hot = S * 113 / 120;
+  const lean = clamp((p.x - q.x) * .5, -12, 12);
+  cur.style.opacity = clamp(p.a);
+  cur.style.transformOrigin = `${hot}px ${hot}px`;
+  cur.style.transform = `translate(${p.x - hot}px, ${p.y - hot}px) rotate(${lean}deg) scale(${p.s})`;
+  // its caption bubble
+  const bk = Math.min(eo(P(t, 6.75, 7.0)), 1 - P(t, 8.3, 8.5)), bub = $('bubble');
+  bub.textContent = t < 7.95 ? 'Tapping “Dark theme”' : 'Done';
+  bub.style.display = bk > 0 ? '' : 'none';
+  bub.style.opacity = bk; bub.style.left = `${p.x + 30 - bub.offsetWidth}px`; bub.style.top = `${p.y - hot - 52}px`;
+  bub.style.transform = `scale(${.8 + .2 * back(P(t, 6.75, 7.1))})`; bub.style.display = bk > 0 ? '' : 'none';
+
+  drawFx(t, o4);
+  $('fade').style.opacity = Math.max(1 - P(t, 0, .25), P(t, 33.15, 33.5));
+}
+window.renderAt = renderAt;
+window.T = T;
+document.fonts.ready.then(() => { measure(); window.ready = true;
+  if (location.hash === '#play') { const s = performance.now(); const loop = () => { renderAt(((performance.now() - s) / 1000) % T); requestAnimationFrame(loop); }; loop(); }
+  else renderAt(2.4); });
+</script>
+</body>
+</html>

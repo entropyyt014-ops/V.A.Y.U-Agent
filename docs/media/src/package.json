@@ -1,0 +1,14 @@
+{
+  "name": "vayu-readme-media",
+  "private": true,
+  "description": "Sources for the README motion graphics. npm ci && npx playwright install chromium, then python3 svgs.py and node render.js (needs ffmpeg).",
+  "scripts": {
+    "render": "node render.js"
+  },
+  "dependencies": {
+    "@fontsource/inter": "^5.0.0",
+    "@fontsource/jetbrains-mono": "^5.0.0",
+    "@fontsource/space-grotesk": "^5.0.0",
+    "playwright": "^1.63.0"
+  }
+}
