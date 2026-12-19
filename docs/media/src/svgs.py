@@ -113,7 +113,7 @@ def svg(w, h, css, defs, body, title):
 def hero():
     w, h = 1280, 460
     css = fonts('sg500', 'sg700', 'in400', 'mo400') + BASE_CSS + '''
-.in1{opacity:0;animation:in .8s cubic-bezier(.2,.9,.3,1.25) forwards}
+.in1{animation:in .8s cubic-bezier(.2,.9,.3,1.25) both}
 @keyframes in{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
 .d1{animation-delay:.1s}.d2{animation-delay:.25s}.d3{animation-delay:.4s}.d4{animation-delay:.55s}.d5{animation-delay:.7s}
 .hl{transform-box:fill-box;transform-origin:left center;transform:scaleX(0);animation:hl .7s .35s cubic-bezier(.6,0,.2,1) forwards}
