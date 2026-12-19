@@ -291,6 +291,26 @@ class Overlay(private val svc: AccessibilityService) {
         delay(40)
     }
 
+    /**
+     * Live mode, about once a second: hide only Aurora, and only while it is on screen (it is GONE when
+     * idle), so a quiet live stream never blinks. The pill stays: the frame shows the user's controls.
+     */
+    suspend fun hideBotForFrame(): Boolean {
+        val shown = withContext(Dispatchers.Main) { attached && !capturing && layer.visibility == View.VISIBLE }
+        if (!shown) return false
+        capturing = true
+        withContext(Dispatchers.Main) { layer.capture(hidden = true) }
+        repeat(2) { awaitFrame() }
+        return true
+    }
+
+    fun showBotAfterFrame() {
+        svc.mainExecutor.execute {
+            layer.capture(hidden = false)
+            capturing = false
+        }
+    }
+
     fun showAfterCapture() {
         svc.mainExecutor.execute {
             layer.capture(hidden = false)

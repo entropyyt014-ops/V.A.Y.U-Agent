@@ -91,6 +91,7 @@ object ToolRouter {
         val said = Agent.status.value.takeIf { Agent.lastActivity.value >= wall0 && it != "done" && !it.startsWith("⚠") }
         Tasks.callEnded(step, !out.isError, stepLabel(said, name, args), out.text.length, tracker.last?.info?.app)
         if (Agent.control.value == Control.ACTIVE) Agent.touch(if (out.isError) "⚠ ${out.text.take(40)}" else "done")
+        com.vayu.agent.live.LiveStream.kick() // live mode: the AI gets the screen right after this action
         return toJson(out)
     }
 

@@ -2,7 +2,7 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert');
 const WebSocket = require('ws');
-const { createServer, TOOLS, CORE_TOOLS, timeoutFor } = require('../server');
+const { createServer, TOOLS, CORE_TOOLS, RELAY_TOOLS, SKILL, timeoutFor } = require('../server');
 
 const KEY = 'testkey_1234567890';
 let server;
@@ -60,7 +60,7 @@ test('notification gets 202 and no body', async () => {
 
 test('tools/list works with the phone offline; schemas are objects and stay small', async () => {
   const r = await rpc({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
-  assert.equal(r.json.result.tools.length, TOOLS.length);
+  assert.equal(r.json.result.tools.length, TOOLS.length + RELAY_TOOLS.length);
   for (const t of TOOLS) assert.equal(t.inputSchema.type, 'object', t.name);
   // Token diet: every tool schema is sent with every model request.
   const size = JSON.stringify(TOOLS).length;
@@ -69,7 +69,8 @@ test('tools/list works with the phone offline; schemas are objects and stay smal
 
 test('core tier lists fewer tools', async () => {
   const r = await rpc({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, `/mcp/${KEY}?tools=core`);
-  assert.equal(r.json.result.tools.length, CORE_TOOLS.length);
+  assert.equal(r.json.result.tools.length, CORE_TOOLS.length + RELAY_TOOLS.length);
+  assert.equal(r.json.result.tools[0].name, 'vayu');
   assert.ok(CORE_TOOLS.length < TOOLS.length && CORE_TOOLS.length >= 12);
   assert.ok(CORE_TOOLS.some((t) => t.name === 'get_screen'));
 });

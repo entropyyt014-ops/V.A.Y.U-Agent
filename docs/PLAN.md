@@ -38,6 +38,10 @@ Relay: Render service `vayu-relay` (srv-dcco2kflot8c73diipag), https://vayu-rela
 4. Standing schema cost: full list 10,835 chars (~3.0k tokens), core list 6,998 chars (~1.9k tokens), was
    5,170 bytes (~1.3k tokens) with 15 tools. With prompt caching it is paid once per conversation, then ~10%.
 
+5. **Live mode (2026-12-19, requested by Aryan): opt-in, text stays the default.** Design, limits and test plan
+   in [`LIVE.md`](LIVE.md). Built on `claude/live-screen`, not released. A relay-side realtime-model bridge
+   (Gemini Live / OpenAI Realtime) would need an API key on the relay: not built, needs a decision.
+
 ## Open (awaiting Aryan)
 
 - Three weekly tasks for the baseline.

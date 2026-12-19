@@ -67,10 +67,11 @@ class ControlPill(ctx: Context) : LinearLayout(ctx) {
     private var last: List<Any?>? = null
 
     fun render(control: Control, text: String, ask: String?) {
-        val key = listOf(control, text, ask)
+        val key = listOf(control, text, ask, com.vayu.agent.live.LiveStream.on.value)
         if (key == last) return
         last = key
-        status.text = text
+        // Live mode: the user must always see that the screen is being streamed.
+        status.text = if (com.vayu.agent.live.LiveStream.on.value && control == Control.ACTIVE) "● Live · $text" else text
         (dot.background as GradientDrawable).setColor(
             when (control) {
                 Control.ACTIVE -> Pal.SUN
