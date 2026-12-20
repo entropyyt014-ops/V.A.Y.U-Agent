@@ -13,6 +13,10 @@ const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 
 const TOOLS = JSON.parse(fs.readFileSync(path.join(__dirname, 'shared', 'tools.json'), 'utf8'));
+// Answered by the relay itself (works while the phone is offline); the phone never sees these.
+const RELAY_TOOLS = JSON.parse(fs.readFileSync(path.join(__dirname, 'shared', 'relay-tools.json'), 'utf8'));
+// The guide every AI gets: MCP instructions point to it, the vayu tool returns it, and it is a resource and a prompt.
+const SKILL = fs.readFileSync(path.join(__dirname, 'shared', 'SKILL.md'), 'utf8');
 const VERSION = require('./package.json').version;
 const SUPPORTED_PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const MAX_BODY = 24 * 1024 * 1024; // room for small base64 files in file/send
@@ -24,6 +28,7 @@ const CALL_TIMEOUT_MS = Number(process.env.CALL_TIMEOUT_MS || 120000);
 
 const INSTRUCTIONS = [
   'You control a real Android phone through VAYU.',
+  'Call the vayu tool first: it says if the phone is online, offers text mode (default) or live mode (screen frames), and returns the full guide.',
   'Start with get_screen (or open_app). Elements are lines like `[12] button "Post"`; act on them by id.',
   'Every action returns only what changed on screen, so do not call get_screen after each action.',
   'Prefer one-call buttons over tap-by-tap navigation: set_value (switches, sliders, dropdowns), device (toggles, volume, brightness, alarms, unlock),',
@@ -39,6 +44,16 @@ const ALIASES = new Set(['tap_text', 'list_apps']);
 const CORE = new Set(['get_screen', 'screenshot', 'tap', 'long_press', 'swipe', 'type_text', 'set_value', 'press_key',
   'wait_for', 'open_app', 'open_link', 'device', 'run_steps', 'ask_user', 'file']);
 const CORE_TOOLS = TOOLS.filter((t) => CORE.has(t.name));
+const ALL_TOOLS = [...RELAY_TOOLS, ...TOOLS];
+const ALL_CORE_TOOLS = [...RELAY_TOOLS, ...CORE_TOOLS];
+
+// Live mode: the phone streams JPEG frames (about 1 a second) while an AI or a viewer wants them.
+const LIVE_IDLE_MS = Number(process.env.LIVE_IDLE_MS || 120000); // AI quiet this long: stop streaming
+const LIVE_FPS = Number(process.env.LIVE_FPS || 1);
+const LIVE_WIDTH = Number(process.env.LIVE_WIDTH || 540);
+const MAX_VIEWERS = 3;
+// Reads that already show the screen: no frame is added to their replies.
+const NO_FRAME = new Set(['get_screen', 'find', 'screenshot']);
 
 /** Long-running buttons get more time than the default. */
 function timeoutFor(name, args) {
@@ -51,7 +66,7 @@ function timeoutFor(name, args) {
   return CALL_TIMEOUT_MS;
 }
 
-/** key -> { ws, device, since, pending: Map<id, {resolve, timer}> } */
+/** key -> { ws, device, caps, since, pending: Map<id, {resolve, timer}>, live } */
 const phones = new Map();
 let callSeq = 0;
 
@@ -220,6 +235,123 @@ function callPhone(key, name, args) {
   });
 }
 
+// ---------------------------------------------------------------- live mode
+
+function newLive() {
+  return { ai: false, viewers: new Set(), streaming: false, paused: null, frame: null, waiters: [], lastUse: 0 };
+}
+
+/** Streams while the AI chose live mode or a viewer is watching; tells the phone only on a change. */
+function syncLive(phone) {
+  const L = phone.live;
+  const want = L.ai || L.viewers.size > 0;
+  if (want === L.streaming) return;
+  L.streaming = want;
+  if (!want) { L.frame = null; L.paused = null; }
+  try {
+    phone.ws.send(JSON.stringify(want ? { type: 'live', on: true, fps: LIVE_FPS, width: LIVE_WIDTH } : { type: 'live', on: false }));
+  } catch (_) { /* the close handler cleans up */ }
+}
+
+/** Phone frame: 'F', uint32 header length, JSON header {seq, w, h, sw, sh}, then the JPEG. */
+function parseFrame(buf) {
+  if (buf.length < 6 || buf[0] !== 0x46) return null;
+  const n = buf.readUInt32BE(1);
+  if (5 + n > buf.length) return null;
+  let h;
+  try { h = JSON.parse(buf.subarray(5, 5 + n).toString('utf8')); } catch (_) { return null; }
+  return { seq: Number(h.seq) || 0, w: h.w, h: h.h, sw: h.sw, sh: h.sh, at: Date.now(), jpeg: buf.subarray(5 + n) };
+}
+
+function onFrame(phone, f) {
+  const L = phone.live;
+  if (!L.streaming) return;
+  L.frame = f;
+  L.paused = null;
+  const due = L.waiters.filter((w) => f.seq > w.after);
+  L.waiters = L.waiters.filter((w) => f.seq <= w.after);
+  for (const w of due) { clearTimeout(w.timer); w.resolve(f); }
+  const head = JSON.stringify({ type: 'frame', seq: f.seq, w: f.w, h: f.h, sw: f.sw, sh: f.sh });
+  for (const v of L.viewers) {
+    if (v.bufferedAmount > 2 * 1024 * 1024) continue; // slow viewer: drop frames, never queue them
+    try { v.send(head); v.send(f.jpeg); } catch (_) { /* gone */ }
+  }
+}
+
+/** Resolves with the first frame newer than [after], or null after [ms]. */
+function waitFrame(phone, after, ms) {
+  const L = phone.live;
+  if (L.frame && L.frame.seq > after) return Promise.resolve(L.frame);
+  return new Promise((resolve) => {
+    const w = { after, resolve, timer: null };
+    w.timer = setTimeout(() => { L.waiters = L.waiters.filter((x) => x !== w); resolve(null); }, ms);
+    L.waiters.push(w);
+  });
+}
+
+function frameContent(f, label) {
+  const age = ((Date.now() - f.at) / 1000).toFixed(1);
+  const scale = f.sw && f.w ? (f.sw / f.w).toFixed(2) : '?';
+  return [
+    { type: 'image', data: f.jpeg.toString('base64'), mimeType: 'image/jpeg' },
+    { type: 'text', text: `${label} frame #${f.seq}, ${f.w}x${f.h}, ${age} s old. Screen ${f.sw}x${f.sh}: tap x,y = frame pixels x ${scale}.` },
+  ];
+}
+
+function statusText(phone) {
+  if (!phone) return 'VAYU phone: OFFLINE. Ask the user to open the VAYU app and check the chip says Ready. Do not retry in a loop.';
+  const since = new Date(phone.since).toISOString().slice(11, 16);
+  const L = phone.live;
+  const mode = L.ai ? `live (frames about ${LIVE_FPS}/s${L.paused ? `, paused: ${L.paused}` : ''})` : 'text';
+  const liveOk = phone.caps.live === false ? 'live: not available on this phone (needs Android 11+).' : 'live: available, call vayu action=live.';
+  return `VAYU phone: ONLINE (${phone.device || 'Android'}${phone.caps.android ? `, API ${phone.caps.android}` : ''}, app ${phone.caps.app || '?'}, connected since ${since} UTC).\n` +
+    `Mode: ${mode}. Modes: text (default, 70-170 tokens a screen); ${liveOk}`;
+}
+
+/** The relay's own tool: status, mode switch and frames. */
+async function vayuTool(key, a) {
+  const phone = phones.get(key);
+  const action = a.action || 'status';
+  if (action === 'status') return { content: [{ type: 'text', text: statusText(phone) + '\n\n' + SKILL }], isError: false };
+  if (!phone) return textResult(statusText(null), true);
+  const L = phone.live;
+  L.lastUse = Date.now();
+  if (action === 'text') {
+    L.ai = false;
+    syncLive(phone);
+    return textResult('Mode: text. Use get_screen; actions return only what changed.');
+  }
+  if (action === 'live') {
+    if (phone.caps.live === false) return textResult('Live mode needs Android 11 or newer on the phone. Stay in text mode; screenshot works for single images.', true);
+    const was = L.frame ? L.frame.seq : 0;
+    L.ai = true;
+    syncLive(phone);
+    const f = await waitFrame(phone, L.frame ? was - 1 : 0, 6000);
+    if (!f) return textResult(`Mode: live, but no frame came in 6 s${L.paused ? ` (paused: ${L.paused})` : ''}. Try vayu action=frame, or go back with vayu action=text.`, true);
+    return { content: [{ type: 'text', text: 'Mode: live. Every action now returns a fresh frame. Switch back with vayu action=text when done.' }, ...frameContent(f, 'Live')], isError: false };
+  }
+  if (action === 'frame') {
+    if (!L.ai) return textResult('Live mode is off. Call vayu action=live first (or use screenshot for one image).', true);
+    const wait = Math.min(Math.max(Number(a.wait_ms) || 3000, 0), 10000);
+    const f = a.after !== undefined ? await waitFrame(phone, Number(a.after), wait) : (L.frame || await waitFrame(phone, 0, wait));
+    if (!f) return textResult(L.paused ? `Live paused: ${L.paused}. Wait for the user.` : `No newer frame in ${wait} ms: the screen did not change.`, !L.paused);
+    return { content: frameContent(f, 'Live'), isError: false };
+  }
+  return textResult(`Unknown action ${action}: use status, text, live or frame.`, true);
+}
+
+/** Live mode: add the newest frame taken after the action settled to the action's reply. */
+async function withFrame(phone, name, result) {
+  if (!phone || !phone.live.ai || NO_FRAME.has(name) || !result || !Array.isArray(result.content)) return result;
+  const L = phone.live;
+  // The phone replies once the screen settled and then sends a fresh frame: wait for one newer than now.
+  const before = L.frame ? L.frame.seq : 0;
+  if (L.paused) return { ...result, content: [...result.content, { type: 'text', text: `(live paused: ${L.paused})` }] };
+  const f = (await waitFrame(phone, before, 1500)) || L.frame;
+  if (!f) return result;
+  return { ...result, content: [...result.content, ...frameContent(f, f.seq > before ? 'After:' : 'Last (screen unchanged?)')] };
+}
+
 async function handleRpc(key, msg, sessionCreated, base, tier) {
   if (!msg || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') {
     return rpcError(msg && msg.id, -32600, 'Invalid Request');
@@ -233,7 +365,7 @@ async function handleRpc(key, msg, sessionCreated, base, tier) {
       const protocolVersion = SUPPORTED_PROTOCOLS.includes(want) ? want : SUPPORTED_PROTOCOLS[0];
       return rpcResult(msg.id, {
         protocolVersion,
-        capabilities: { tools: { listChanged: false } },
+        capabilities: { tools: { listChanged: false }, resources: {}, prompts: {} },
         serverInfo: { name: 'vayu', title: 'VAYU phone agent', version: VERSION },
         instructions: INSTRUCTIONS + ` Files: to send a local file to the phone, run curl -sT FILE "${base}/files/${key}?name=NAME" and pass the returned url to file action=send.`,
       });
@@ -241,9 +373,10 @@ async function handleRpc(key, msg, sessionCreated, base, tier) {
     case 'ping':
       return isNotification ? null : rpcResult(msg.id, {});
     case 'tools/list':
-      return rpcResult(msg.id, { tools: tier === 'core' ? CORE_TOOLS : TOOLS });
+      return rpcResult(msg.id, { tools: tier === 'core' ? ALL_CORE_TOOLS : ALL_TOOLS });
     case 'tools/call': {
       const name = p.name;
+      if (name === 'vayu') return rpcResult(msg.id, await vayuTool(key, p.arguments || {}));
       if (!TOOLS.some((t) => t.name === name) && !ALIASES.has(name)) return rpcError(msg.id, -32602, `Unknown tool: ${name}`);
       let args = p.arguments || {};
       // Inline base64 file: park it on the relay so the phone downloads it like any url.
@@ -255,11 +388,21 @@ async function handleRpc(key, msg, sessionCreated, base, tier) {
         }
         args = { ...args, data: undefined, url: f.path };
       }
+      const phone = phones.get(key);
+      if (phone) phone.live.lastUse = Date.now();
       const result = await callPhone(key, name, args);
-      return rpcResult(msg.id, result);
+      return rpcResult(msg.id, await withFrame(phones.get(key), name, result));
     }
-    case 'resources/list': return rpcResult(msg.id, { resources: [] });
-    case 'prompts/list': return rpcResult(msg.id, { prompts: [] });
+    case 'resources/list':
+      return rpcResult(msg.id, { resources: [{ uri: 'vayu://skill', name: 'VAYU guide', description: 'How to use VAYU: modes, tools, rules.', mimeType: 'text/markdown' }] });
+    case 'resources/read':
+      if (p.uri !== 'vayu://skill') return rpcError(msg.id, -32002, `Resource not found: ${p.uri}`);
+      return rpcResult(msg.id, { contents: [{ uri: 'vayu://skill', mimeType: 'text/markdown', text: SKILL }] });
+    case 'prompts/list':
+      return rpcResult(msg.id, { prompts: [{ name: 'vayu', title: 'Use my phone with VAYU', description: 'Loads the VAYU guide.' }] });
+    case 'prompts/get':
+      if (p.name !== 'vayu') return rpcError(msg.id, -32602, `Unknown prompt: ${p.name}`);
+      return rpcResult(msg.id, { description: 'VAYU guide', messages: [{ role: 'user', content: { type: 'text', text: SKILL } }] });
     default:
       if (msg.method.startsWith('notifications/') || isNotification) return null;
       return rpcError(msg.id, -32601, `Method not found: ${msg.method}`);
@@ -320,6 +463,11 @@ async function onHttp(req, res) {
     return sendJson(res, 200, { online: !!p, device: p ? p.device : null, since: p ? p.since : null });
   }
   if (url.pathname.startsWith('/files/')) return onFiles(req, res, url);
+  if (url.pathname === '/skill.md') {
+    res.writeHead(200, { 'Content-Type': 'text/markdown; charset=utf-8', 'Access-Control-Allow-Origin': '*' });
+    return res.end(SKILL);
+  }
+  if (url.pathname.startsWith('/live/')) return onLiveHttp(req, res, url);
   if (!url.pathname.startsWith('/mcp')) return sendJson(res, 404, { error: 'not found' });
 
   const key = keyFromRequest(req, url);
@@ -353,6 +501,58 @@ async function onHttp(req, res) {
   return sendJson(res, 200, out, headers());
 }
 
+/** GET /live/<key>/frame.jpg: the newest frame.  GET /live/<key> in a browser: a page that watches the stream. */
+function onLiveHttp(req, res, url) {
+  const m = url.pathname.match(/^\/live\/([A-Za-z0-9_-]{8,128})(\/frame\.jpg)?\/?$/);
+  if (!m || req.method !== 'GET') return sendJson(res, 404, { error: 'not found' });
+  const phone = phones.get(m[1]);
+  if (m[2]) {
+    const f = phone && phone.live.frame;
+    if (!f) return sendJson(res, 404, { error: phone ? 'no live frame: open /live/<key> or turn on live mode' : 'phone offline' });
+    res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': f.jpeg.length, 'Cache-Control': 'no-store', 'X-Frame-Seq': String(f.seq) });
+    return res.end(f.jpeg);
+  }
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' });
+  return res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VAYU live</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#FAF7F0;color:#1A1A1A;font:15px/1.4 system-ui,sans-serif}
+main{text-align:center}img{max-height:86vh;max-width:96vw;border:3px solid #1A1A1A;border-radius:22px;background:#fff}
+p{margin:.6rem 0}b{background:#FFD84D;padding:0 .3rem}</style></head><body><main><img id="f" alt="Phone screen"><p id="s"><b>VAYU live</b> connecting…</p></main>
+<script>
+const s=document.getElementById('s'),img=document.getElementById('f');let meta=null,url=null;
+function go(){const ws=new WebSocket(location.href.replace(/^http/,'ws').replace(/\/$/,''));ws.binaryType='blob';
+ws.onmessage=e=>{if(typeof e.data==='string'){const m=JSON.parse(e.data);if(m.type==='frame')meta=m;else if(m.type==='status')s.innerHTML='<b>VAYU live</b> '+m.text;return}
+if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(e.data);img.src=url;if(meta)s.innerHTML='<b>VAYU live</b> frame #'+meta.seq};
+ws.onclose=()=>{s.innerHTML='<b>VAYU live</b> disconnected, retrying…';setTimeout(go,3000)}}go();
+</script></body></html>`);
+}
+
+/** A viewer or a realtime-model bridge: gets every frame (JSON header, then the JPEG) and may send tool calls. */
+function attachViewer(key, ws) {
+  const phone = phones.get(key);
+  const say = (text) => { try { ws.send(JSON.stringify({ type: 'status', text })); } catch (_) { /* gone */ } };
+  if (!phone) { say('phone offline'); return ws.close(4004, 'phone offline'); }
+  if (phone.caps.live === false) { say('live needs Android 11+'); return ws.close(4005, 'live not supported'); }
+  if (phone.live.viewers.size >= MAX_VIEWERS) { say('too many viewers'); return ws.close(4006, 'too many viewers'); }
+  phone.live.viewers.add(ws);
+  ws.vayuPhone = phone;
+  syncLive(phone);
+  say('streaming');
+  const f = phone.live.frame;
+  if (f) { try { ws.send(JSON.stringify({ type: 'frame', seq: f.seq, w: f.w, h: f.h, sw: f.sw, sh: f.sh })); ws.send(f.jpeg); } catch (_) { /* gone */ } }
+  ws.on('message', async (data, isBinary) => {
+    if (isBinary) return;
+    let m;
+    try { m = JSON.parse(data.toString()); } catch (_) { return; }
+    if (m.type !== 'call' || !m.id) return;
+    const result = m.name === 'vayu' ? await vayuTool(key, m.arguments || {})
+      : TOOLS.some((t) => t.name === m.name) ? await callPhone(key, m.name, m.arguments || {})
+      : textResult(`Unknown tool: ${m.name}`, true);
+    try { ws.send(JSON.stringify({ type: 'result', id: m.id, result })); } catch (_) { /* gone */ }
+  });
+  ws.on('close', () => { phone.live.viewers.delete(ws); if (phones.get(key) === phone) syncLive(phone); });
+  ws.on('error', () => {});
+}
+
 function createServer() {
   const server = http.createServer((req, res) => {
     onHttp(req, res).catch((e) => {
@@ -367,6 +567,8 @@ function createServer() {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 * 1024 });
   server.on('upgrade', (req, socket, head) => {
     const url = new URL(req.url, 'http://relay');
+    const live = url.pathname.match(/^\/live\/([A-Za-z0-9_-]{8,128})\/?$/);
+    if (live) return wss.handleUpgrade(req, socket, head, (ws) => attachViewer(live[1], ws));
     const key = url.searchParams.get('key');
     if (url.pathname !== '/phone' || !key || !/^[A-Za-z0-9_-]{8,128}$/.test(key)) {
       socket.write('HTTP/1.1 400 Bad Request\r\n\r\n');
@@ -383,24 +585,42 @@ function createServer() {
     }
   }, 25000);
   const sweep = setInterval(() => sweepFiles(), 10 * 60 * 1000);
-  server.on('close', () => { clearInterval(beat); clearInterval(sweep); });
+  // The AI went quiet in live mode: stop the stream (battery, data). Viewers keep it on.
+  const liveIdle = setInterval(() => {
+    const now = Date.now();
+    for (const phone of phones.values()) {
+      if (phone.live.ai && now - phone.live.lastUse > LIVE_IDLE_MS) { phone.live.ai = false; syncLive(phone); }
+    }
+  }, Math.min(15000, LIVE_IDLE_MS));
+  server.on('close', () => { clearInterval(beat); clearInterval(sweep); clearInterval(liveIdle); });
   return server;
 }
 
 function attachPhone(key, ws) {
   const old = phones.get(key);
   if (old) { try { old.ws.close(4000, 'replaced'); } catch (_) { /* ignore */ } }
-  const phone = { ws, device: null, since: Date.now(), pending: new Map() };
+  const phone = { ws, device: null, caps: {}, since: Date.now(), pending: new Map(), live: newLive() };
   phones.set(key, phone);
   ws.isAlive = true;
   ws.on('pong', () => { ws.isAlive = true; });
   log('phone connected', key.slice(0, 4) + '…');
 
-  ws.on('message', (data) => {
+  ws.on('message', (data, isBinary) => {
     ws.isAlive = true;
+    if (isBinary) { const f = parseFrame(data); if (f) onFrame(phone, f); return; }
     let m;
     try { m = JSON.parse(data.toString()); } catch (_) { return; }
-    if (m.type === 'hello') { phone.device = m.device || null; return; }
+    if (m.type === 'hello') {
+      phone.device = m.device || null;
+      phone.caps = { android: m.android, app: m.app, live: m.live };
+      return;
+    }
+    if (m.type === 'live') { // the phone paused or stopped its stream
+      phone.live.paused = m.state === 'paused' ? (m.reason || 'the user has control') : null;
+      if (m.state === 'off' && phone.live.streaming) { phone.live.streaming = false; phone.live.ai = false; phone.live.frame = null; }
+      for (const v of phone.live.viewers) { try { v.send(JSON.stringify({ type: 'status', text: m.state + (m.reason ? ': ' + m.reason : '') })); } catch (_) { /* gone */ } }
+      return;
+    }
     if (m.type === 'ping') { ws.send(JSON.stringify({ type: 'pong' })); return; }
     if (m.type === 'result' && m.id) {
       const p = phone.pending.get(String(m.id));
@@ -417,6 +637,9 @@ function attachPhone(key, ws) {
       p.resolve(textResult('Phone disconnected during the call.', true));
     }
     phone.pending.clear();
+    for (const w of phone.live.waiters) { clearTimeout(w.timer); w.resolve(null); }
+    phone.live.waiters = [];
+    for (const v of phone.live.viewers) { try { v.close(4004, 'phone offline'); } catch (_) { /* gone */ } }
     log('phone disconnected', key.slice(0, 4) + '…');
   });
   ws.on('error', () => {});
@@ -427,4 +650,4 @@ if (require.main === module) {
   createServer().listen(port, () => log(`vayu-relay ${VERSION} on :${port}`));
 }
 
-module.exports = { createServer, phones, TOOLS, CORE_TOOLS, FILES_DIR, timeoutFor };
+module.exports = { createServer, phones, TOOLS, CORE_TOOLS, RELAY_TOOLS, SKILL, FILES_DIR, timeoutFor };

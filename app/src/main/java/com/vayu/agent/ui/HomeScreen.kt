@@ -49,11 +49,12 @@ import com.vayu.agent.tools.Flow
 internal val RedSoft = Color(0xFFFFDCD8)
 
 /** The chip in the header: who can use the phone right now. */
-internal fun stateChip(conn: Conn, control: Control, task: TaskRun?, access: Access): Pair<String, Color> = when {
+internal fun stateChip(conn: Conn, control: Control, task: TaskRun?, access: Access, live: Boolean = false): Pair<String, Color> = when {
     control == Control.KILLED -> "Off" to RedSoft
     control == Control.HANDOFF -> "Needs you" to V.Sun
     control == Control.PAUSED -> "You have it" to V.Hair
     control == Control.STOPPED -> "Stopped" to RedSoft
+    live && conn == Conn.ONLINE -> "● Live: AI sees screen" to V.Sun
     task?.active == true -> "Task active" to V.Sun
     !access.screen -> "Setup" to V.Hair
     conn == Conn.ONLINE -> "Ready" to V.Sun
@@ -72,9 +73,10 @@ internal fun HomeScreen(access: Access, openTask: () -> Unit, openSettings: () -
     val control by Agent.control.collectAsStateWithLifecycle()
     val task by Agent.task.collectAsStateWithLifecycle()
     val history by Agent.history.collectAsStateWithLifecycle()
+    val streaming by com.vayu.agent.live.LiveStream.on.collectAsStateWithLifecycle()
     var routinesOpen by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf("") }
-    val (chip, chipColor) = stateChip(conn, control, task, access)
+    val (chip, chipColor) = stateChip(conn, control, task, access, streaming)
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),

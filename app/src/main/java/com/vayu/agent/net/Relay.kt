@@ -10,6 +10,7 @@ import com.vayu.agent.core.Agent
 import com.vayu.agent.core.Conn
 import com.vayu.agent.core.Control
 import com.vayu.agent.core.Prefs
+import com.vayu.agent.live.LiveStream
 import com.vayu.agent.tools.ToolRouter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +25,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import okio.ByteString.Companion.toByteString
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
@@ -60,7 +62,17 @@ object Relay {
         registerNetwork(ctx)
     }
 
+    /** Live frame to the relay; false (frame dropped) when offline or the uplink is backed up. */
+    fun sendFrame(bytes: ByteArray): Boolean {
+        val s = ws ?: return false
+        if (s.queueSize() > 512 * 1024) return false // slow mobile data: drop frames, never queue them
+        return s.send(bytes.toByteString())
+    }
+
+    fun sendJson(o: JSONObject) { ws?.send(o.toString()) }
+
     fun stop() {
+        LiveStream.stop()
         running = false
         loop?.cancel(); keepAwake?.cancel()
         ws?.cancel() // immediate, also for a socket that is still connecting
@@ -116,11 +128,16 @@ object Relay {
                         .put("device", "${Build.MANUFACTURER} ${Build.MODEL}")
                         .put("android", Build.VERSION.SDK_INT)
                         .put("app", BuildConfig.VERSION_NAME)
+                        .put("live", LiveStream.supported())
                         .toString())
                 }
 
                 override fun onMessage(webSocket: WebSocket, text: String) {
                     val m = try { JSONObject(text) } catch (_: Exception) { return }
+                    if (m.optString("type") == "live") {
+                        if (m.optBoolean("on")) LiveStream.start(m.optDouble("fps", 1.0), m.optInt("width", 540)) else LiveStream.stop()
+                        return
+                    }
                     if (m.optString("type") != "call") return
                     val id = m.optString("id")
                     val name = m.optString("name")
@@ -142,6 +159,7 @@ object Relay {
             ws = socket
             closed.await()
             ws = null
+            LiveStream.stop() // the relay forgets live mode when the socket drops
             if (!running) break
             if (Agent.control.value == Control.KILLED) break
             Agent.conn.value = Conn.ERROR

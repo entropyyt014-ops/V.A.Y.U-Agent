@@ -28,6 +28,8 @@ import com.vayu.agent.screen.ScreenParser
 import com.vayu.agent.screen.UiNode
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.resume
 
@@ -456,6 +458,8 @@ class VayuAccessibilityService : AccessibilityService() {
 
     @Volatile private var lastShot: Bitmap? = null
     @Volatile private var lastShotAt = 0L
+    /** Screenshots and live frames share Android's one-a-second limit: one capture at a time. */
+    private val shotLock = Mutex()
 
     /**
      * Screenshot with the overlay hidden for the captured frame (API 30+). Android allows one
@@ -465,36 +469,56 @@ class VayuAccessibilityService : AccessibilityService() {
      */
     suspend fun screenshotBitmap(reuseMs: Long = 0): Bitmap? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
-        val now = SystemClock.uptimeMillis()
-        val cached = lastShot
-        if (reuseMs > 0 && cached != null && now - lastShotAt <= reuseMs && lastEventAt <= lastShotAt) {
-            return cached.copy(Bitmap.Config.ARGB_8888, true)
-        }
-        val wait = 1100 - (now - lastShotAt)
-        if (wait > 0) delay(wait)
-        overlay.hideForCapture()
-        val bmp = try {
-            suspendCancellableCoroutine<Bitmap?> { cont ->
-                takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
-                    override fun onSuccess(result: ScreenshotResult) {
-                        val hw = Bitmap.wrapHardwareBuffer(result.hardwareBuffer, result.colorSpace)
-                        val b = hw?.copy(Bitmap.Config.ARGB_8888, true)
-                        result.hardwareBuffer.close()
-                        if (cont.isActive) cont.resume(b)
-                    }
-                    override fun onFailure(errorCode: Int) { if (cont.isActive) cont.resume(null) }
-                })
+        return shotLock.withLock {
+            val now = SystemClock.uptimeMillis()
+            val cached = lastShot
+            if (reuseMs > 0 && cached != null && now - lastShotAt <= reuseMs && lastEventAt <= lastShotAt) {
+                return@withLock cached.copy(Bitmap.Config.ARGB_8888, true)
             }
-        } finally {
-            lastShotAt = SystemClock.uptimeMillis()
-            overlay.showAfterCapture()
+            val wait = 1100 - (now - lastShotAt)
+            if (wait > 0) delay(wait)
+            overlay.hideForCapture()
+            val bmp = try { grab() } finally {
+                lastShotAt = SystemClock.uptimeMillis()
+                overlay.showAfterCapture()
+            }
+            if (bmp != null) {
+                lastShot = bmp.copy(Bitmap.Config.ARGB_8888, false)
+                // A full-screen ARGB copy is ~10 MB on a 1080p phone: keep it only for its reuse window.
+                val at = lastShotAt
+                handler.postDelayed({ if (lastShotAt == at) lastShot = null }, 3000)
+            }
+            bmp
         }
-        if (bmp != null) {
-            lastShot = bmp.copy(Bitmap.Config.ARGB_8888, false)
-            // A full-screen ARGB copy is ~10 MB on a 1080p phone: keep it only for its reuse window.
-            val at = lastShotAt
-            handler.postDelayed({ if (lastShotAt == at) lastShot = null }, 3000)
+    }
+
+    /**
+     * One live-mode frame (API 30+). Waits out the one-a-second limit; hides Aurora only while it is
+     * on screen and keeps the pill; never cached (live mode makes one a second).
+     */
+    suspend fun liveFrame(): Bitmap? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        return shotLock.withLock {
+            val wait = 1100 - (SystemClock.uptimeMillis() - lastShotAt)
+            if (wait > 0) delay(wait)
+            val hid = overlay.hideBotForFrame()
+            try { grab() } finally {
+                lastShotAt = SystemClock.uptimeMillis()
+                if (hid) overlay.showBotAfterFrame()
+            }
         }
-        return bmp
+    }
+
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.R)
+    private suspend fun grab(): Bitmap? = suspendCancellableCoroutine { cont ->
+        takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
+            override fun onSuccess(result: ScreenshotResult) {
+                val hw = Bitmap.wrapHardwareBuffer(result.hardwareBuffer, result.colorSpace)
+                val b = hw?.copy(Bitmap.Config.ARGB_8888, true)
+                result.hardwareBuffer.close()
+                if (cont.isActive) cont.resume(b)
+            }
+            override fun onFailure(errorCode: Int) { if (cont.isActive) cont.resume(null) }
+        })
     }
 }

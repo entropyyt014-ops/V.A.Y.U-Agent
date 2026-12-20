@@ -1,0 +1,15 @@
+[
+  {
+    "name": "vayu",
+    "description": "Call first. Says if the phone is online, the mode (text = default, cheap; live = screen frames ~1/s) and gives the full guide. action: text|live switch mode; frame = current live frame (after = seq, waits wait_ms for a newer one).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "action": { "type": "string", "enum": ["status", "text", "live", "frame"] },
+        "after": { "type": "integer" },
+        "wait_ms": { "type": "integer", "description": "Default 3000, max 10000." }
+      }
+    },
+    "annotations": { "title": "VAYU status, mode and guide" }
+  }
+]
