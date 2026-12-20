@@ -296,6 +296,37 @@ check('x: file send data + delete', async () => {
   return [s.ok && del.ok, del];
 });
 
+// ---------------------------------------------------------------- vayu check-in + live mode (needs a v2.5+ relay)
+// Run alone: node scripts/e2e.js <mcp-link> vayu
+check('vayu: status says online + carries the guide', async () => {
+  const r = await call('vayu');
+  return [has(r, /ONLINE/) && /## Two modes/.test(r.text), { ...r, text: r.text.split('\n')[0] }];
+});
+let lastSeq = 0;
+const seqOf = (r) => Number((/frame #(\d+)/.exec(r.text) || [])[1] || 0);
+check('vayu: live mode returns a frame', async () => {
+  const r = await call('vayu', { action: 'live' });
+  lastSeq = seqOf(r);
+  return [has(r, /Mode: live/) && !!r.image && lastSeq > 0, r];
+});
+check('vayu: action in live mode returns a newer frame', async () => {
+  const r = await call('open_app', { name: 'Settings' });
+  const s = seqOf(r);
+  const ok = r.ok && !!r.image && s > lastSeq;
+  lastSeq = s || lastSeq;
+  return [ok, r];
+});
+check('vayu: frame after=seq waits for a change', async () => {
+  await call('press_key', { key: 'home' });
+  const r = await call('vayu', { action: 'frame', after: lastSeq, wait_ms: 5000 });
+  return [r.ok && !!r.image && seqOf(r) > lastSeq, r];
+});
+check('vayu: back to text, no frames on actions', async () => {
+  const t = await call('vayu', { action: 'text' });
+  const r = await call('press_key', { key: 'home' });
+  return [has(t, /Mode: text/) && r.ok && !r.image, r];
+});
+
 // Install + uninstall needs a small throwaway APK (package com.vayu.testapp): VAYU_TEST_APK=/path/to.apk
 if (process.env.VAYU_TEST_APK) {
   check('x: apps install + uninstall', async () => {

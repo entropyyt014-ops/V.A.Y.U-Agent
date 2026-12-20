@@ -22,8 +22,13 @@ jobs:
           # The default also asks for the retired 'tools' package, which now fails on the runner.
           packages: platform-tools
       - uses: gradle/actions/setup-gradle@v4
+      # Never attach an APK whose version does not match the tag (v2.4.0 once shipped 2.3.0 code).
+      - name: Tag matches versionName
+        run: .github/scripts/check-apk-version.sh "${{ github.event.release.tag_name }}"
       - name: Unit tests + release APK
         run: ./gradlew :app:testDebugUnitTest :app:assembleRelease --no-daemon
+      - name: APK matches tag
+        run: .github/scripts/check-apk-version.sh "${{ github.event.release.tag_name }}" app/build/outputs/apk/release/app-release.apk
       - name: Attach to the release
         env:
           GH_TOKEN: ${{ github.token }}

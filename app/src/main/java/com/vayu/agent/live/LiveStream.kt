@@ -70,6 +70,7 @@ object LiveStream {
         var lastHash = 0
         var lastSentAt = 0L
         var pausedFor: String? = null
+        var kicked = false
         try {
             while (coroutineContext.isActive) {
                 val why = pauseReason(Agent.control.value)
@@ -85,8 +86,9 @@ object LiveStream {
                     val jpeg = encode(bmp)
                     val hash = jpeg.second.contentHashCode()
                     val now = SystemClock.uptimeMillis()
-                    // Same picture as last time: skip it, but resend every 5 s so the relay knows we are alive.
-                    if (hash != lastHash || now - lastSentAt > 5000) {
+                    // Same picture as last time: skip it, but resend every 5 s so the relay knows we are alive,
+                    // and always right after a tool call, so the AI's reply does not wait for a change that never comes.
+                    if (kicked || hash != lastHash || now - lastSentAt > 5000) {
                         if (Relay.sendFrame(FrameCodec.pack(++seq, jpeg.first, bmp.width, bmp.height, jpeg.second))) {
                             lastHash = hash
                             lastSentAt = now
@@ -95,7 +97,7 @@ object LiveStream {
                     bmp.recycle()
                 }
                 // Wait for the next frame slot, or less if a tool call just finished.
-                withTimeoutOrNull(gapMs) { kicks.receive() }
+                kicked = withTimeoutOrNull(gapMs) { kicks.receive() } != null
             }
         } finally {
             svc.busy(false)
