@@ -1,7 +1,8 @@
 # Live mode (v2.5, opt-in): plan, design, limits
 
-Status: **built on branch `claude/live-screen`, not released**. Relay tests pass. The app compiles and its
-unit tests pass. It has not run on a real phone yet.
+Status: **released in v2.5.0 as a beta.** On a Xiaomi tablet (Android 16), live on, a frame after each action,
+`frame after=` and back to text all pass. Not yet tested: pausing during Take over, STOP and `ask_user`,
+and performance on 4 GB phones.
 
 ## What the request was
 
