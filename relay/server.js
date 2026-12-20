@@ -298,12 +298,20 @@ function frameContent(f, label) {
   ];
 }
 
+/** Why this phone cannot stream, or null. Apps older than live mode send no `live` flag at all. */
+function noLive(phone) {
+  if (phone.caps.live === true) return null;
+  if (phone.caps.live === false) return 'needs Android 11 or newer on the phone';
+  return `the VAYU app on the phone (${phone.caps.app || 'unknown version'}) is older than live mode: install the newer build`;
+}
+
 function statusText(phone) {
   if (!phone) return 'VAYU phone: OFFLINE. Ask the user to open the VAYU app and check the chip says Ready. Do not retry in a loop.';
   const since = new Date(phone.since).toISOString().slice(11, 16);
   const L = phone.live;
   const mode = L.ai ? `live (frames about ${LIVE_FPS}/s${L.paused ? `, paused: ${L.paused}` : ''})` : 'text';
-  const liveOk = phone.caps.live === false ? 'live: not available on this phone (needs Android 11+).' : 'live: available, call vayu action=live.';
+  const why = noLive(phone);
+  const liveOk = why ? `live: not available (${why}).` : 'live: available, call vayu action=live.';
   return `VAYU phone: ONLINE (${phone.device || 'Android'}${phone.caps.android ? `, API ${phone.caps.android}` : ''}, app ${phone.caps.app || '?'}, connected since ${since} UTC).\n` +
     `Mode: ${mode}. Modes: text (default, 70-170 tokens a screen); ${liveOk}`;
 }
@@ -322,7 +330,8 @@ async function vayuTool(key, a) {
     return textResult('Mode: text. Use get_screen; actions return only what changed.');
   }
   if (action === 'live') {
-    if (phone.caps.live === false) return textResult('Live mode needs Android 11 or newer on the phone. Stay in text mode; screenshot works for single images.', true);
+    const why = noLive(phone);
+    if (why) return textResult(`Live mode is not available: ${why}. Stay in text mode; screenshot works for single images.`, true);
     const was = L.frame ? L.frame.seq : 0;
     L.ai = true;
     syncLive(phone);
@@ -334,7 +343,9 @@ async function vayuTool(key, a) {
     if (!L.ai) return textResult('Live mode is off. Call vayu action=live first (or use screenshot for one image).', true);
     const wait = Math.min(Math.max(Number(a.wait_ms) || 3000, 0), 10000);
     const f = a.after !== undefined ? await waitFrame(phone, Number(a.after), wait) : (L.frame || await waitFrame(phone, 0, wait));
-    if (!f) return textResult(L.paused ? `Live paused: ${L.paused}. Wait for the user.` : `No newer frame in ${wait} ms: the screen did not change.`, !L.paused);
+    if (!f && L.paused) return textResult(`Live paused: ${L.paused}. Wait for the user.`, false);
+    if (!f && !L.frame) return textResult(`No frame has come from the phone yet (waited ${wait} ms). Check the VAYU app shows Live; or use screenshot.`, true);
+    if (!f) return textResult(`No newer frame in ${wait} ms: the screen did not change.`, true);
     return { content: frameContent(f, 'Live'), isError: false };
   }
   return textResult(`Unknown action ${action}: use status, text, live or frame.`, true);
@@ -531,7 +542,8 @@ function attachViewer(key, ws) {
   const phone = phones.get(key);
   const say = (text) => { try { ws.send(JSON.stringify({ type: 'status', text })); } catch (_) { /* gone */ } };
   if (!phone) { say('phone offline'); return ws.close(4004, 'phone offline'); }
-  if (phone.caps.live === false) { say('live needs Android 11+'); return ws.close(4005, 'live not supported'); }
+  const why = noLive(phone);
+  if (why) { say(`live not available: ${why}`); return ws.close(4005, 'live not supported'); }
   if (phone.live.viewers.size >= MAX_VIEWERS) { say('too many viewers'); return ws.close(4006, 'too many viewers'); }
   phone.live.viewers.add(ws);
   ws.vayuPhone = phone;

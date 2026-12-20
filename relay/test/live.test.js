@@ -32,7 +32,8 @@ function frame(seq) {
 }
 
 /** A phone that streams one frame on start and one after every call, like the app does. */
-function fakePhone({ live = true } = {}) {
+function fakePhone(opts = {}) {
+  const live = 'live' in opts ? opts.live : true; // undefined = an app older than live mode
   const st = { seq: 0, on: false, liveMsgs: [] };
   return new Promise((resolve) => {
     const ws = new WebSocket(`${base.replace('http', 'ws')}/phone?key=${KEY}`);
@@ -155,6 +156,19 @@ test('viewer socket starts the stream, gets frames and can call tools', async ()
   assert.equal(ph.on, false, 'last viewer gone: stream stops');
   const page = await fetch(`${base}/live/${KEY}`);
   assert.match(await page.text(), /VAYU live/);
+  ph.ws.close();
+  await sleep(30);
+});
+
+test('an app older than live mode (no live flag) is told to update, not left waiting', async () => {
+  const ph = await fakePhone({ live: undefined });
+  await sleep(30);
+  const st = await call('vayu');
+  assert.match(st.content[0].text, /live: not available \(the VAYU app on the phone \(2\.5\.0\) is older than live mode/);
+  const r = await call('vayu', { action: 'live' });
+  assert.equal(r.isError, true);
+  assert.match(r.content[0].text, /install the newer build/);
+  assert.equal(ph.liveMsgs.length, 0, 'no stream asked of an app that cannot stream');
   ph.ws.close();
   await sleep(30);
 });
