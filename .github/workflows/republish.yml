@@ -1,0 +1,88 @@
+name: Republish release
+
+# Rebuilds a broken release from the right commit, in one run:
+#   Actions › Republish release › Run workflow.
+# The defaults fix v2.4.0, which was published from old main (8cbdeea, versionName 2.3.0) before PR #2 merged.
+# It rebuilds from PR #2's merge commit, so live mode (merged later, not yet tested on a phone) is NOT in it.
+# Steps: check the commit's versionName = tag, build + unit tests, check the APK's versionName,
+# delete the old release and its tag, create the release on that commit with both APKs, then download
+# vayu.apk back and check it again.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to rebuild
+        default: v2.4.0
+        required: true
+      ref:
+        description: Full commit SHA the tag must point at
+        default: 33c25cabc57fe2532c446d9ffe4a5377310c6820
+        required: true
+      title:
+        description: Release title
+        default: VAYU v2.4.0 · Aurora
+        required: true
+      notes:
+        description: Release notes file at that commit
+        default: docs/RELEASE-v2.4.0.md
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: republish
+  cancel-in-progress: false
+
+jobs:
+  republish:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag }}
+      REF: ${{ inputs.ref }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      # The check script may not exist at old commits: take it from the branch this workflow runs from.
+      - name: Get the version check
+        run: |
+          git fetch --depth 1 origin "${{ github.sha }}"
+          git show "${{ github.sha }}:.github/scripts/check-apk-version.sh" > /tmp/check-apk-version.sh
+          chmod +x /tmp/check-apk-version.sh
+          test "$(git rev-parse HEAD)" = "$REF" || { echo "::error::ref must be a full commit SHA"; exit 1; }
+      - name: Commit's versionName matches the tag
+        run: /tmp/check-apk-version.sh "$TAG"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Unit tests + release APK
+        run: ./gradlew :app:testDebugUnitTest :app:assembleRelease --no-daemon
+      - name: APK's versionName matches the tag
+        run: |
+          /tmp/check-apk-version.sh "$TAG" app/build/outputs/apk/release/app-release.apk
+          cp app/build/outputs/apk/release/app-release.apk "vayu-$TAG.apk"
+          cp app/build/outputs/apk/release/app-release.apk vayu.apk
+      - name: Delete the old release and tag
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then gh release delete "$TAG" --cleanup-tag --yes; fi
+          # A tag without a release (or one --cleanup-tag missed).
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then git push origin ":refs/tags/$TAG"; fi
+      - name: Create the release on the right commit
+        run: |
+          gh release create "$TAG" "vayu-$TAG.apk" vayu.apk \
+            --target "$REF" --title "${{ inputs.title }}" --notes-file "${{ inputs.notes }}" --latest
+      - name: Verify what users download
+        run: |
+          sleep 5
+          tagsha=$(git ls-remote origin "refs/tags/$TAG" | cut -f1)
+          test "$tagsha" = "$REF" || { echo "::error::tag $TAG points at $tagsha, expected $REF"; exit 1; }
+          mkdir check && gh release download "$TAG" -p vayu.apk -D check
+          /tmp/check-apk-version.sh "$TAG" check/vayu.apk
+          echo "Release $TAG: tag $tagsha, vayu.apk versionName ${TAG#v}" >> "$GITHUB_STEP_SUMMARY"

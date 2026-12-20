@@ -91,6 +91,10 @@ The key is the same secret as the MCP link.
 5. Realtime-model bridge: decision needed (see above).
 
 ## Test plan before release (needs the phone)
+Redeploy your relay first (Render › vayu-relay › Manual Deploy). Then checks 1 to 3 run in one command
+from a computer with Node 18 or newer:
+`node relay/scripts/e2e.js <your MCP link> vayu`
+
 1. `vayu` from Claude: shows online, the modes and the guide.
 2. `vayu action=live`, then 5 taps in Settings: each reply has a frame showing the new state.
 3. Open a game or a video: `vayu action=frame after=<seq>` returns changing frames.

@@ -230,7 +230,10 @@ node relay/scripts/e2e.js <mcp-link>                     # every button on a liv
   `autoDeployTrigger: off` keeps pushes here from redeploying relays other people deployed with the button.
 - Build an APK with a relay built in: `./gradlew assembleRelease -Pvayu.relayUrl=https://your-relay.onrender.com`.
 - Publishing a GitHub release builds the APK and attaches it as `vayu-<tag>.apk` and `vayu.apk`
-  (the **Download APK** button always points at the newest `vayu.apk`).
+  (the **Download APK** button always points at the newest `vayu.apk`). It refuses to attach an APK
+  whose `versionName` does not match the tag.
+- A release built from the wrong commit: **Actions › Republish release › Run workflow** deletes it and rebuilds it
+  from the commit you give, then checks the downloaded `vayu.apk`.
 </details>
 
 ---
